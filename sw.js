@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rutalactea-pro-v6';
+const CACHE_NAME = 'rutalactea-pro-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,12 @@ const ASSETS = [
   './firebase-config.js',
   './manifest.json'
 ];
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

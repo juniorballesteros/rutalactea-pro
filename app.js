@@ -60,6 +60,7 @@ const state = {
   lastReceiptText: '',
   lastReceiptPhone: '',
   deferredInstallPrompt: null,
+  pendingSwWorker: null,
   activeListeners: []
 };
 
@@ -111,6 +112,10 @@ function showToast(msg) {
   el.textContent = msg;
   box.appendChild(el);
   setTimeout(() => el.remove(), 3400);
+}
+
+function confirmAction(message) {
+  return window.confirm(message);
 }
 
 function escapeHtml(str) {
@@ -184,12 +189,6 @@ async function dbUpdatePath(subPath, updatesObj) {
   saveLocalCache();
   if (!isFirebaseConfigured || !db || !state.workspaceId) return;
   await update(ref(db, `workspaces/${state.workspaceId}/${subPath}`), updatesObj);
-}
-
-async function dbRemovePath(subPath) {
-  saveLocalCache();
-  if (!isFirebaseConfigured || !db || !state.workspaceId) return;
-  await remove(ref(db, `workspaces/${state.workspaceId}/${subPath}`));
 }
 
 function detachWorkspaceListeners() {
@@ -527,7 +526,7 @@ window.handleBalanceMonthChange = () => {
 };
 
 // ============================================================================
-// 6. NAVEGACIÓN ENTRE VISTAS Y MODALES
+// 6. NAVEGACIÓN ENTRE VISTAS, SOPORTE Y MODALES
 // ============================================================================
 window.switchView = (viewName) => {
   document.querySelectorAll('.view-section').forEach((sec) => sec.classList.add('hidden'));
@@ -550,6 +549,48 @@ function openModal(modalId) {
   const el = $(modalId);
   if (el) el.classList.remove('hidden');
 }
+
+function getActiveViewName() {
+  const activeBtn = document.querySelector('.nav-btn.active');
+  return activeBtn?.dataset.view || 'hoy';
+}
+
+function buildSupportDiagnosticText(extraNote = '') {
+  const repType = $('support-type')?.value || 'Reporte General';
+  const desc = ($('support-message')?.value || '').trim() || extraNote || 'Sin detalle adicional';
+  return [
+    `🛠️ *REPORTE DE SOPORTE — ${state.companyName.toUpperCase()}*`,
+    `📌 Categoría: *${repType}*`,
+    `👤 Usuario: ${state.user?.name || 'N/A'} (${state.user?.role || 'N/A'})`,
+    `📅 Fecha: ${todayISO()} ${nowTimeStr()}`,
+    `📱 Vista: ${getActiveViewName()} | Conexión: ${navigator.onLine ? 'En línea' : 'Sin señal'}`,
+    `📝 Detalle: ${desc}`
+  ].join('\n');
+}
+
+window.openSupportModal = () => {
+  if ($('support-message')) $('support-message').value = '';
+  openModal('modal-support');
+};
+
+window.copySupportDiagnostic = async () => {
+  const text = buildSupportDiagnosticText();
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast('Diagnóstico copiado al portapapeles');
+  } catch {
+    alert(text);
+  }
+};
+
+window.submitSupportReport = (e) => {
+  e.preventDefault();
+  const msg = buildSupportDiagnosticText();
+  const targetPhone = state.ownerPhone ? `${APP_DEFAULTS.whatsappCountryCode}${state.ownerPhone}` : '';
+  window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+  closeModal('modal-support');
+  showToast('Reporte listo para enviar por WhatsApp');
+};
 
 // ============================================================================
 // 7. GESTIÓN DE BODEGA Y COMPRAS (DUEÑO)
@@ -768,6 +809,10 @@ window.liquidateDriverRoute = async (dKey) => {
     return;
   }
 
+  if (!confirmAction(`¿Liquidar la ruta de ${driver.name} y reintegrar el inventario sobrante a bodega?`)) {
+    return;
+  }
+
   for (const pid of entries) {
     const qty = Number(stockMap[pid] || 0);
     const kg = Number(stockKgMap[pid] || 0);
@@ -918,16 +963,6 @@ window.updateCartItemKg = (index, val) => {
     item.kg = availKg;
   } else {
     item.kg = kg;
-  }
-  renderPosCart();
-};
-
-window.updateCartItemPrice = (index, val) => {
-  const item = state.cart[index];
-  if (!item) return;
-  const p = Number(val);
-  if (!isNaN(p) && p >= 0) {
-    item.price = p;
   }
   renderPosCart();
 };
@@ -1761,7 +1796,7 @@ function renderHoyView() {
     const driversArr = Object.entries(state.drivers);
     $('drivers-live-list').innerHTML = driversArr.length
       ? driversArr
-          .map(([dKey, drv]) => {
+          .map(([, drv]) => {
             const drvSales = salesDay.filter((s) => s.driverEmail === drv.email);
             const drvTotal = drvSales.reduce((a, s) => a + Number(s.total || 0), 0);
             const drvCash = drvSales.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
@@ -2249,7 +2284,6 @@ function renderBalanceView() {
 
   const m = computePeriodAccounting();
 
-  // KPIs Flujo Real de Caja
   $('bal-cash-in').textContent = formatCOP(m.totalCashIn);
   $('bal-cash-in-sub').textContent = `Ef: ${formatCOP(m.cashSales)} · Nequi: ${formatCOP(m.nequiSales)} · Abonos: ${formatCOP(m.totalAbonos)}`;
   $('bal-purchases-out').textContent = formatCOP(m.purchSum);
@@ -2258,7 +2292,6 @@ function renderBalanceView() {
   $('bal-ops-out-sub').textContent = `Gastos: ${formatCOP(m.expSum)} · Dev. Ef: ${formatCOP(m.retCashOut)}`;
   $('bal-net-cash').textContent = formatCOP(m.netCashFlow);
 
-  // KPIs Estado de Resultados y Cartera (Dueño)
   if (isOwner) {
     $('bal-sales').textContent = formatCOP(m.salesSum);
     $('bal-sales-count').textContent = `${m.salesFiltered.length} facturas`;
@@ -2268,7 +2301,6 @@ function renderBalanceView() {
     $('bal-credit-sub').textContent = `Fiado: ${formatCOP(m.creditSales)} · Cobrado: ${formatCOP(m.totalAbonos)}`;
     $('bal-net-profit').textContent = formatCOP(m.netProfit);
 
-    // Tabla Comparativa por Conductor / Ruta
     const staffList = [
       { email: state.user.email, name: `${state.user.name} (Bodega / Dueño)` },
       ...Object.values(state.drivers).map((d) => ({ email: d.email, name: `🚚 ${d.name}` }))
@@ -2323,7 +2355,6 @@ function renderBalanceView() {
     </table>`;
   }
 
-  // Tabla Movimiento por Producto en el Periodo
   const prodStats = {};
   m.salesFiltered.forEach((s) => {
     (s.items || []).forEach((it) => {
@@ -2379,7 +2410,6 @@ function renderBalanceView() {
       </table>`
     : '<p class="muted">Sin ventas de productos en este rango de fechas.</p>';
 
-  // Gastos del periodo seleccionado
   const visibleExpenses = [...m.expFiltered].reverse();
   $('expenses-list').innerHTML = visibleExpenses.length
     ? `<table>
@@ -2404,7 +2434,7 @@ function renderBalanceView() {
 }
 
 // ============================================================================
-// 14. INSTALACIÓN PWA MULTIPLATAFORMA (ANDROID, IPHONE IOS, PC)
+// 14. INSTALACIÓN PWA MULTIPLATAFORMA Y ACTUALIZACIÓN DE VERSIÓN
 // ============================================================================
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
@@ -2425,12 +2455,45 @@ window.openInstallHelpModal = () => {
   openModal('modal-install-help');
 };
 
+window.applyAppUpdate = () => {
+  if (state.pendingSwWorker) {
+    state.pendingSwWorker.postMessage({ type: 'SKIP_WAITING' });
+  } else {
+    window.location.reload();
+  }
+};
+
 // ============================================================================
 // 15. ARRANQUE INICIAL Y SERVICE WORKER
 // ============================================================================
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW error:', err));
+  let refreshing = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (refreshing) return;
+    refreshing = true;
+    window.location.reload();
+  });
+
+  window.addEventListener('load', async () => {
+    try {
+      const reg = await navigator.serviceWorker.register('./sw.js');
+      if (reg.waiting) {
+        state.pendingSwWorker = reg.waiting;
+        $('update-available-banner')?.classList.remove('hidden');
+      }
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        if (!newWorker) return;
+        newWorker.addEventListener('statechange', () => {
+          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+            state.pendingSwWorker = newWorker;
+            $('update-available-banner')?.classList.remove('hidden');
+          }
+        });
+      });
+    } catch (err) {
+      console.warn('SW error:', err);
+    }
   });
 }
 

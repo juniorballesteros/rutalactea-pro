@@ -115,10 +115,17 @@
       </div>
       <div class="topbar-actions">
         <span id="sync-status-badge" class="sync-badge online" title="Estado de conexión">● En línea</span>
+        <button type="button" class="btn btn-light btn-sm" onclick="openSupportModal()">🛠️ Soporte</button>
         <button type="button" id="btn-install-app" class="btn btn-light btn-sm" onclick="handleInstallClick()">📲 Instalar</button>
         <button type="button" class="btn btn-danger-soft btn-sm" onclick="handleLogout()">Salir</button>
       </div>
     </header>
+
+    <!-- BANNER DE NUEVA VERSIÓN DISPONIBLE -->
+    <div id="update-available-banner" class="alert alert-warning hidden" style="margin: 10px 14px 0; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+      <span><strong>🔄 Nueva versión disponible:</strong> Hay mejoras listas en el sistema.</span>
+      <button type="button" class="btn btn-primary btn-sm" onclick="applyAppUpdate()">Actualizar ahora</button>
+    </div>
 
     <!-- CONTENIDO PRINCIPAL -->
     <main class="main-content">
@@ -556,6 +563,35 @@
     </div>
   </div>
 
+  <div id="modal-support" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h4>🛠️ Soporte y Reporte de Novedades</h4>
+        <button type="button" class="btn-close" onclick="closeModal('modal-support')">✕</button>
+      </div>
+      <form onsubmit="submitSupportReport(event)">
+        <p class="muted mb-12">Reporta fallas de impresión, sincronización, carga o dudas operativas con el diagnóstico de la sesión actual.</p>
+        <div class="form-group">
+          <label for="support-type">Tipo de reporte</label>
+          <select id="support-type">
+            <option value="Falla Técnica / Sincronización">Falla Técnica / Sincronización</option>
+            <option value="Impresora / Tirilla / WhatsApp">Impresora / Tirilla / WhatsApp</option>
+            <option value="Inventario / Ruta / Cartera">Inventario / Ruta / Cartera</option>
+            <option value="Sugerencia de Mejora">Sugerencia de Mejora</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="support-message">Describe lo sucedido</label>
+          <textarea id="support-message" rows="3" required placeholder="Ej: Al intentar imprimir una tirilla en ruta ocurrió..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-family:inherit;"></textarea>
+        </div>
+        <div class="btn-group">
+          <button type="submit" class="btn btn-whatsapp flex-1">📲 Enviar por WhatsApp</button>
+          <button type="button" class="btn btn-outline flex-1" onclick="copySupportDiagnostic()">📋 Copiar Diagnóstico</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="modal-product" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-header">
@@ -716,16 +752,16 @@
         </div>
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="ret-product">Producto devuelto</label>
-            <select id="ret-product" required onchange="prefillReturnPrice()"></select>
-          </div>
-          <div class="form-group flex-1">
             <label id="ret-qty-label" for="ret-qty">Cantidad</label>
             <input type="number" id="ret-qty" step="0.01" min="0.01" required oninput="prefillReturnPrice()" />
           </div>
           <div class="form-group flex-1 hidden" id="ret-kg-group">
             <label for="ret-kg">Peso devuelto (kg)</label>
             <input type="number" id="ret-kg" step="0.01" min="0.01" oninput="prefillReturnPrice()" />
+          </div>
+          <div class="form-group flex-1">
+            <label for="ret-product">Producto devuelto</label>
+            <select id="ret-product" required onchange="prefillReturnPrice()"></select>
           </div>
         </div>
         <div class="form-row">
