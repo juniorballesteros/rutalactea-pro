@@ -301,6 +301,9 @@ window.handleRegister = async (e) => {
       });
     }
 
+    if (!state.user) {
+      startSession(userProfile);
+    }
     showToast('¡Registro exitoso!');
   } catch (err) {
     console.error(err);
@@ -1545,7 +1548,7 @@ if (!isFirebaseConfigured) {
       return;
     }
     const snap = await get(ref(db, `users/${fbUser.uid}`));
-    if (snap.exists()) {
+    if (snap.exists() && !state.user) {
       startSession(snap.val());
     }
   });

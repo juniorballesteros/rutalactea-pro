@@ -1,21 +1,16 @@
 // ============================================================================
 // CONFIGURACIÓN DE FIREBASE - RUTALÁCTEA PRO
 // ============================================================================
-// INSTRUCCIONES:
-// 1. Entra a https://console.firebase.google.com/
-// 2. Crea un proyecto NUEVO (ejemplo: "rutalactea-pro").
-// 3. Agrega una app Web (</>) y pega aquí el objeto firebaseConfig.
-// 4. Activa "Authentication" (Correo/Contraseña) y "Realtime Database".
-// ============================================================================
 
 export const firebaseConfig = {
-  apiKey: "PEGA_AQUI_TU_API_KEY",
-  authDomain: "TU-PROYECTO.firebaseapp.com",
-  databaseURL: "https://TU-PROYECTO-default-rtdb.firebaseio.com",
-  projectId: "TU-PROYECTO",
-  storageBucket: "TU-PROYECTO.appspot.com",
-  messagingSenderId: "000000000000",
-  appId: "1:000000000000:web:0000000000000000"
+  apiKey: "AIzaSyDo9EcYmeS0jsaJeWHBIxHU71f0YM3JY-A",
+  authDomain: "rutalactea-pro.firebaseapp.com",
+  databaseURL: "https://rutalactea-pro-default-rtdb.firebaseio.com",
+  projectId: "rutalactea-pro",
+  storageBucket: "rutalactea-pro.firebasestorage.app",
+  messagingSenderId: "1040340278420",
+  appId: "1:1040340278420:web:243fb200f3e09f43c32881",
+  measurementId: "G-4ZJK7XEGD"
 };
 
 export const APP_DEFAULTS = {
