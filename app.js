@@ -108,6 +108,10 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function isWeightedProduct(prod) {
+  return Boolean(prod && prod.isWeighted);
+}
+
 // ============================================================================
 // 4. PERSISTENCIA EN FIREBASE + RESPALDO LOCAL OFFLINE
 // ============================================================================
@@ -254,7 +258,7 @@ window.handleRegister = async (e) => {
     if (role === 'driver') {
       loadLocalCache();
       const dKey = emailToKey(email);
-      state.drivers[dKey] = state.drivers[dKey] || { email, name, stock: {} };
+      state.drivers[dKey] = state.drivers[dKey] || { email, name, stock: {}, stockKg: {} };
       saveLocalCache();
     }
     startSession(profile);
@@ -417,26 +421,44 @@ function openModal(modalId) {
 // ============================================================================
 // 7. GESTIÓN DE BODEGA Y COMPRAS (DUEÑO)
 // ============================================================================
+window.toggleProductModeFields = () => {
+  const isWeighted = $('prod-mode').value === 'unit_kg';
+  $('prod-stock-kg-group').classList.toggle('hidden', !isWeighted);
+  $('prod-stock-label').textContent = isWeighted ? 'Unidades iniciales en Bodega' : 'Stock inicial en Bodega';
+  $('prod-cost-label').textContent = isWeighted ? 'Costo de Compra por kg ($)' : 'Costo de Compra ($)';
+  $('prod-price-label').textContent = isWeighted ? 'Precio Base Venta por kg ($)' : 'Precio Base Venta ($)';
+  if (isWeighted && $('prod-unit').value === 'kg') {
+    $('prod-unit').value = 'unidad';
+  }
+};
+
 window.openProductModal = (prodId = null) => {
   const prod = prodId ? state.products[prodId] : null;
+  const isWeighted = isWeightedProduct(prod);
   $('modal-product-title').textContent = prod ? 'Editar Producto' : 'Nuevo Producto';
   $('prod-id').value = prod ? prod.id : '';
   $('prod-name').value = prod ? prod.name : '';
+  $('prod-mode').value = isWeighted ? 'unit_kg' : 'fixed';
   $('prod-unit').value = prod ? prod.unit : 'kg';
   $('prod-stock').value = prod ? prod.stock : 0;
+  $('prod-stock-kg').value = prod ? (prod.stockKg || 0) : 0;
   $('prod-cost').value = prod ? prod.cost : '';
   $('prod-price').value = prod ? prod.price : '';
+  toggleProductModeFields();
   openModal('modal-product');
 };
 
 window.saveProduct = async (e) => {
   e.preventDefault();
   const id = $('prod-id').value || genId('prod');
+  const isWeighted = $('prod-mode').value === 'unit_kg';
   const product = {
     id,
     name: $('prod-name').value.trim(),
     unit: $('prod-unit').value,
+    isWeighted,
     stock: Number($('prod-stock').value) || 0,
+    stockKg: isWeighted ? (Number($('prod-stock-kg').value) || 0) : 0,
     cost: Number($('prod-cost').value) || 0,
     price: Number($('prod-price').value) || 0
   };
@@ -454,10 +476,11 @@ window.openPurchaseModal = () => {
     return;
   }
   $('purch-product').innerHTML = prods
-    .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${p.unit})</option>`)
+    .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${isWeightedProduct(p) ? `${p.unit} + kg` : p.unit})</option>`)
     .join('');
   $('purch-supplier').value = '';
   $('purch-qty').value = '';
+  $('purch-kg').value = '';
   prefillPurchaseCost();
   openModal('modal-purchase');
 };
@@ -465,7 +488,13 @@ window.openPurchaseModal = () => {
 window.prefillPurchaseCost = () => {
   const pid = $('purch-product').value;
   const prod = state.products[pid];
+  const isWeighted = isWeightedProduct(prod);
   if (prod) $('purch-unit-cost').value = prod.cost || 0;
+  $('purch-qty-label').textContent = isWeighted ? `Cantidad (${prod.unit}s)` : 'Cantidad';
+  $('purch-kg-group').classList.toggle('hidden', !isWeighted);
+  $('purch-kg').required = isWeighted;
+  if (!isWeighted) $('purch-kg').value = '';
+  $('purch-unit-cost-label').textContent = isWeighted ? 'Costo por kg ($)' : 'Costo unitario ($)';
 };
 
 window.savePurchase = async (e) => {
@@ -474,9 +503,11 @@ window.savePurchase = async (e) => {
   const prod = state.products[pid];
   if (!prod) return;
 
+  const isWeighted = isWeightedProduct(prod);
   const qty = Number($('purch-qty').value) || 0;
+  const kg = isWeighted ? (Number($('purch-kg').value) || 0) : 0;
   const unitCost = Number($('purch-unit-cost').value) || 0;
-  if (qty <= 0) return;
+  if (qty <= 0 || (isWeighted && kg <= 0)) return;
 
   const purchId = genId('purch');
   const purchase = {
@@ -485,12 +516,17 @@ window.savePurchase = async (e) => {
     supplier: $('purch-supplier').value.trim(),
     productId: pid,
     productName: prod.name,
+    isWeighted,
     qty,
+    kg,
     unitCost,
-    totalCost: qty * unitCost
+    totalCost: isWeighted ? (kg * unitCost) : (qty * unitCost)
   };
 
   prod.stock = Number(prod.stock || 0) + qty;
+  if (isWeighted) {
+    prod.stockKg = Number((Number(prod.stockKg || 0) + kg).toFixed(2));
+  }
   prod.cost = unitCost;
   state.purchases[purchId] = purchase;
 
@@ -498,12 +534,26 @@ window.savePurchase = async (e) => {
   await dbSetPath(`purchases/${purchId}`, purchase);
   closeModal('modal-purchase');
   renderAll();
-  showToast(`Compra registrada: +${qty} ${prod.unit} de ${prod.name}`);
+  showToast(
+    isWeighted
+      ? `Compra registrada: +${qty} ${prod.unit} (${kg} kg) de ${prod.name}`
+      : `Compra registrada: +${qty} ${prod.unit} de ${prod.name}`
+  );
 };
 
 // ============================================================================
 // 8. DESPACHO A CONDUCTORES Y LIQUIDACIÓN DE RUTAS (DUEÑO)
 // ============================================================================
+window.handleDispatchProductChange = () => {
+  const pid = $('dispatch-product-select')?.value;
+  const prod = state.products[pid];
+  const isWeighted = isWeightedProduct(prod);
+  $('dispatch-qty-label').textContent = isWeighted ? `Unidades a cargar (${prod.unit})` : 'Cantidad a cargar';
+  $('dispatch-kg-group').classList.toggle('hidden', !isWeighted);
+  $('dispatch-kg').required = isWeighted;
+  if (!isWeighted) $('dispatch-kg').value = '';
+};
+
 window.handleDispatchToDriver = async (e) => {
   e.preventDefault();
   const dKey = $('dispatch-driver-select').value;
@@ -516,14 +566,28 @@ window.handleDispatchToDriver = async (e) => {
     showToast('Selecciona conductor y producto válidos');
     return;
   }
+
+  const isWeighted = isWeightedProduct(prod);
+  const kg = isWeighted ? (Number($('dispatch-kg').value) || 0) : 0;
+
   if (qty <= 0 || qty > Number(prod.stock || 0)) {
     showToast(`Stock insuficiente en bodega (Disponible: ${prod.stock || 0} ${prod.unit})`);
+    return;
+  }
+  if (isWeighted && (kg <= 0 || kg > Number(prod.stockKg || 0))) {
+    showToast(`Kilos insuficientes en bodega (Disponible: ${Number(prod.stockKg || 0).toFixed(2)} kg)`);
     return;
   }
 
   prod.stock = Number(prod.stock) - qty;
   driver.stock = driver.stock || {};
   driver.stock[pid] = Number(driver.stock[pid] || 0) + qty;
+
+  if (isWeighted) {
+    prod.stockKg = Number((Number(prod.stockKg || 0) - kg).toFixed(2));
+    driver.stockKg = driver.stockKg || {};
+    driver.stockKg[pid] = Number((Number(driver.stockKg[pid] || 0) + kg).toFixed(2));
+  }
 
   const dispId = genId('disp');
   const dispatch = {
@@ -534,17 +598,27 @@ window.handleDispatchToDriver = async (e) => {
     driverName: driver.name,
     productId: pid,
     productName: prod.name,
-    qty
+    isWeighted,
+    qty,
+    kg
   };
   state.dispatches[dispId] = dispatch;
 
   await dbSetPath(`products/${pid}`, prod);
   await dbSetPath(`drivers/${dKey}/stock/${pid}`, driver.stock[pid]);
+  if (isWeighted) {
+    await dbSetPath(`drivers/${dKey}/stockKg/${pid}`, driver.stockKg[pid]);
+  }
   await dbSetPath(`dispatches/${dispId}`, dispatch);
 
   $('dispatch-qty').value = '';
+  $('dispatch-kg').value = '';
   renderAll();
-  showToast(`Despachado ${qty} ${prod.unit} a ${driver.name}`);
+  showToast(
+    isWeighted
+      ? `Despachado ${qty} ${prod.unit} (${kg} kg) a ${driver.name}`
+      : `Despachado ${qty} ${prod.unit} a ${driver.name}`
+  );
 };
 
 window.liquidateDriverRoute = async (dKey) => {
@@ -552,22 +626,34 @@ window.liquidateDriverRoute = async (dKey) => {
   if (!driver) return;
 
   const stockMap = driver.stock || {};
-  const entries = Object.entries(stockMap).filter(([, q]) => Number(q) > 0);
+  const stockKgMap = driver.stockKg || {};
+  const allPids = new Set([...Object.keys(stockMap), ...Object.keys(stockKgMap)]);
+  const entries = [...allPids].filter((pid) => Number(stockMap[pid] || 0) > 0 || Number(stockKgMap[pid] || 0) > 0);
+
   if (!entries.length) {
     showToast(`${driver.name} no tiene inventario sobrante por devolver a bodega`);
     return;
   }
 
-  for (const [pid, qty] of entries) {
+  for (const pid of entries) {
+    const qty = Number(stockMap[pid] || 0);
+    const kg = Number(stockKgMap[pid] || 0);
     const prod = state.products[pid];
     if (prod) {
-      prod.stock = Number(prod.stock || 0) + Number(qty);
+      prod.stock = Number(prod.stock || 0) + qty;
+      if (isWeightedProduct(prod)) {
+        prod.stockKg = Number((Number(prod.stockKg || 0) + kg).toFixed(2));
+      }
       await dbSetPath(`products/${pid}`, prod);
     }
     driver.stock[pid] = 0;
+    if (driver.stockKg) driver.stockKg[pid] = 0;
   }
 
   await dbSetPath(`drivers/${dKey}/stock`, driver.stock);
+  if (driver.stockKg) {
+    await dbSetPath(`drivers/${dKey}/stockKg`, driver.stockKg);
+  }
   renderAll();
   showToast(`Ruta liquidada: sobrantes de ${driver.name} reintegrados a bodega`);
 };
@@ -584,6 +670,15 @@ function getAvailableStockForCurrentUser(productId) {
   return Number(state.drivers[dKey]?.stock?.[productId] || 0);
 }
 
+function getAvailableKgForCurrentUser(productId) {
+  if (!state.user) return 0;
+  if (state.user.role === 'owner') {
+    return Number(state.products[productId]?.stockKg || 0);
+  }
+  const dKey = emailToKey(state.user.email);
+  return Number(state.drivers[dKey]?.stockKg?.[productId] || 0);
+}
+
 function getEffectiveUnitPrice(productId, clientId) {
   const prod = state.products[productId];
   if (!prod) return 0;
@@ -591,6 +686,18 @@ function getEffectiveUnitPrice(productId, clientId) {
     return Number(state.clients[clientId].customPrices[productId]);
   }
   return Number(prod.price || 0);
+}
+
+function getCartItemSubtotal(item) {
+  return item.isWeighted
+    ? Number(item.kg || 0) * Number(item.price || 0)
+    : Number(item.qty || 0) * Number(item.price || 0);
+}
+
+function getCartItemCostTotal(item) {
+  return item.isWeighted
+    ? Number(item.kg || 0) * Number(item.cost || 0)
+    : Number(item.qty || 0) * Number(item.cost || 0);
 }
 
 window.handlePosClientChange = () => {
@@ -615,15 +722,21 @@ window.handlePosClientChange = () => {
 window.addToPosCart = (productId) => {
   const prod = state.products[productId];
   if (!prod) return;
+  const isWeighted = isWeightedProduct(prod);
   const avail = getAvailableStockForCurrentUser(productId);
+  const availKg = isWeighted ? getAvailableKgForCurrentUser(productId) : 0;
   const clientId = $('pos-client-select').value;
   const unitPrice = getEffectiveUnitPrice(productId, clientId);
 
   const existing = state.cart.find((i) => i.productId === productId);
   const currentQty = existing ? existing.qty : 0;
 
-  if (currentQty + 1 > avail) {
-    showToast(`Stock máximo disponible: ${avail} ${prod.unit}`);
+  if (currentQty + 1 > avail || (isWeighted && availKg <= 0)) {
+    showToast(
+      isWeighted
+        ? `Stock máximo disponible: ${avail} ${prod.unit} (${availKg.toFixed(2)} kg)`
+        : `Stock máximo disponible: ${avail} ${prod.unit}`
+    );
     return;
   }
 
@@ -634,7 +747,9 @@ window.addToPosCart = (productId) => {
       productId,
       name: prod.name,
       unit: prod.unit,
+      isWeighted,
       qty: 1,
+      kg: 0,
       price: unitPrice,
       cost: Number(prod.cost || 0)
     });
@@ -654,6 +769,22 @@ window.updateCartItemQty = (index, val) => {
     item.qty = avail;
   } else {
     item.qty = qty;
+  }
+  renderPosCart();
+};
+
+window.updateCartItemKg = (index, val) => {
+  const item = state.cart[index];
+  if (!item) return;
+  const kg = Number(val);
+  const availKg = getAvailableKgForCurrentUser(item.productId);
+  if (isNaN(kg) || kg < 0) {
+    item.kg = 0;
+  } else if (kg > availKg) {
+    showToast(`Solo hay ${availKg.toFixed(2)} kg disponibles`);
+    item.kg = availKg;
+  } else {
+    item.kg = kg;
   }
   renderPosCart();
 };
@@ -689,7 +820,7 @@ window.handlePosPaymentMethodChange = () => {
 };
 
 window.updatePosChange = () => {
-  const total = state.cart.reduce((acc, i) => acc + i.qty * i.price, 0);
+  const total = state.cart.reduce((acc, i) => acc + getCartItemSubtotal(i), 0);
   const received = Number($('pos-cash-received').value) || 0;
   const change = Math.max(0, received - total);
   $('pos-change-amount').textContent = formatCOP(change);
@@ -707,6 +838,17 @@ window.completePosSale = async () => {
       showToast(`Stock insuficiente de ${item.name} (Disponible: ${avail})`);
       return;
     }
+    if (item.isWeighted) {
+      const availKg = getAvailableKgForCurrentUser(item.productId);
+      if (Number(item.kg || 0) <= 0) {
+        showToast(`Ingresa el peso en kg de ${item.name}`);
+        return;
+      }
+      if (Number(item.kg) > availKg) {
+        showToast(`Kilos insuficientes de ${item.name} (Disponible: ${availKg.toFixed(2)} kg)`);
+        return;
+      }
+    }
   }
 
   const clientId = $('pos-client-select').value;
@@ -718,8 +860,8 @@ window.completePosSale = async () => {
     return;
   }
 
-  const total = state.cart.reduce((acc, i) => acc + i.qty * i.price, 0);
-  const totalCost = state.cart.reduce((acc, i) => acc + i.qty * i.cost, 0);
+  const total = state.cart.reduce((acc, i) => acc + getCartItemSubtotal(i), 0);
+  const totalCost = state.cart.reduce((acc, i) => acc + getCartItemCostTotal(i), 0);
   const received = method === 'efectivo' ? (Number($('pos-cash-received').value) || total) : total;
   const change = method === 'efectivo' ? Math.max(0, received - total) : 0;
 
@@ -749,6 +891,9 @@ window.completePosSale = async () => {
       const prod = state.products[item.productId];
       if (prod) {
         prod.stock = Math.max(0, Number(prod.stock) - item.qty);
+        if (item.isWeighted) {
+          prod.stockKg = Math.max(0, Number((Number(prod.stockKg || 0) - Number(item.kg || 0)).toFixed(2)));
+        }
         await dbSetPath(`products/${item.productId}`, prod);
       }
     } else if (state.drivers[dKey]) {
@@ -757,6 +902,14 @@ window.completePosSale = async () => {
       state.drivers[dKey].stock = state.drivers[dKey].stock || {};
       state.drivers[dKey].stock[item.productId] = nextStock;
       await dbSetPath(`drivers/${dKey}/stock/${item.productId}`, nextStock);
+
+      if (item.isWeighted) {
+        const currentDriverKg = Number(state.drivers[dKey].stockKg?.[item.productId] || 0);
+        const nextKg = Math.max(0, Number((currentDriverKg - Number(item.kg || 0)).toFixed(2)));
+        state.drivers[dKey].stockKg = state.drivers[dKey].stockKg || {};
+        state.drivers[dKey].stockKg[item.productId] = nextKg;
+        await dbSetPath(`drivers/${dKey}/stockKg/${item.productId}`, nextKg);
+      }
     }
   }
 
@@ -787,9 +940,10 @@ window.openReturnModal = () => {
       .map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`)
       .join('');
   $('ret-product').innerHTML = prods
-    .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${p.unit})</option>`)
+    .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${isWeightedProduct(p) ? `${p.unit} + kg` : p.unit})</option>`)
     .join('');
   $('ret-qty').value = '1';
+  $('ret-kg').value = '';
   $('ret-reason').value = '';
   prefillReturnPrice();
   openModal('modal-return');
@@ -799,7 +953,18 @@ window.prefillReturnPrice = () => {
   const pid = $('ret-product').value;
   const qty = Number($('ret-qty').value) || 1;
   const prod = state.products[pid];
-  if (prod) $('ret-amount').value = Math.round((prod.price || 0) * qty);
+  const isWeighted = isWeightedProduct(prod);
+  $('ret-qty-label').textContent = isWeighted ? `Unidades (${prod.unit})` : 'Cantidad';
+  $('ret-kg-group').classList.toggle('hidden', !isWeighted);
+  $('ret-kg').required = isWeighted;
+  if (!isWeighted) $('ret-kg').value = '';
+
+  if (prod) {
+    const kg = Number($('ret-kg').value) || 0;
+    $('ret-amount').value = isWeighted
+      ? Math.round((prod.price || 0) * kg)
+      : Math.round((prod.price || 0) * qty);
+  }
 };
 
 window.saveReturn = async (e) => {
@@ -810,7 +975,9 @@ window.saveReturn = async (e) => {
   const prod = state.products[pid];
   if (!prod) return;
 
+  const isWeighted = isWeightedProduct(prod);
   const qty = Number($('ret-qty').value) || 0;
+  const kg = isWeighted ? (Number($('ret-kg').value) || 0) : 0;
   const amount = Number($('ret-amount').value) || 0;
   const restock = $('ret-restock').value === 'yes';
 
@@ -825,7 +992,9 @@ window.saveReturn = async (e) => {
     clientName: client ? client.name : 'Cliente Mostrador',
     productId: pid,
     productName: prod.name,
+    isWeighted,
     qty,
+    kg,
     amount,
     restocked: restock,
     reason: $('ret-reason').value.trim()
@@ -834,6 +1003,9 @@ window.saveReturn = async (e) => {
   if (restock) {
     if (state.user.role === 'owner') {
       prod.stock = Number(prod.stock || 0) + qty;
+      if (isWeighted) {
+        prod.stockKg = Number((Number(prod.stockKg || 0) + kg).toFixed(2));
+      }
       await dbSetPath(`products/${pid}`, prod);
     } else {
       const dKey = emailToKey(state.user.email);
@@ -841,6 +1013,12 @@ window.saveReturn = async (e) => {
         state.drivers[dKey].stock = state.drivers[dKey].stock || {};
         state.drivers[dKey].stock[pid] = Number(state.drivers[dKey].stock[pid] || 0) + qty;
         await dbSetPath(`drivers/${dKey}/stock/${pid}`, state.drivers[dKey].stock[pid]);
+
+        if (isWeighted) {
+          state.drivers[dKey].stockKg = state.drivers[dKey].stockKg || {};
+          state.drivers[dKey].stockKg[pid] = Number((Number(state.drivers[dKey].stockKg[pid] || 0) + kg).toFixed(2));
+          await dbSetPath(`drivers/${dKey}/stockKg/${pid}`, state.drivers[dKey].stockKg[pid]);
+        }
       }
     }
   }
@@ -873,9 +1051,10 @@ window.openQuickClientModal = (clientId = null) => {
     ? prods
         .map((p) => {
           const val = client?.customPrices?.[p.id] || '';
+          const suffix = isWeightedProduct(p) ? '/kg' : '';
           return `
             <div class="form-row mb-8" style="align-items:center;">
-              <span class="flex-2" style="font-size:0.84rem;">${escapeHtml(p.name)} (Base: ${formatCOP(p.price)})</span>
+              <span class="flex-2" style="font-size:0.84rem;">${escapeHtml(p.name)} (Base: ${formatCOP(p.price)}${suffix})</span>
               <input type="number" class="flex-1 client-custom-price-input" data-pid="${p.id}" value="${val}" placeholder="Tarifa $" />
             </div>
           `;
@@ -1001,7 +1180,11 @@ window.saveExpense = async (e) => {
 function buildReceiptText(sale) {
   const line = '--------------------------------';
   const itemsText = (sale.items || [])
-    .map((i) => `${i.name}\n  ${i.qty} ${i.unit} x ${formatCOP(i.price)} = ${formatCOP(i.qty * i.price)}`)
+    .map((i) =>
+      i.isWeighted
+        ? `${i.name}\n  ${i.qty} ${i.unit} (${i.kg} kg) x ${formatCOP(i.price)}/kg = ${formatCOP(i.kg * i.price)}`
+        : `${i.name}\n  ${i.qty} ${i.unit} x ${formatCOP(i.price)} = ${formatCOP(i.qty * i.price)}`
+    )
     .join('\n');
 
   return [
@@ -1160,7 +1343,12 @@ function renderHoyView() {
             const lastSale = drvSales.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
             const stockItems = Object.entries(drv.stock || {})
               .filter(([, q]) => Number(q) > 0)
-              .map(([pid, q]) => `${state.products[pid]?.name || pid}: <strong>${q} ${state.products[pid]?.unit || ''}</strong>`)
+              .map(([pid, q]) => {
+                const p = state.products[pid];
+                const kgVal = Number(drv.stockKg?.[pid] || 0);
+                const extraKg = isWeightedProduct(p) ? ` (${kgVal.toFixed(2)} kg)` : '';
+                return `${p?.name || pid}: <strong>${q} ${p?.unit || ''}${extraKg}</strong>`;
+              })
               .join(' · ');
 
             return `
@@ -1179,12 +1367,16 @@ function renderHoyView() {
       : '<p class="muted">Aún no se han registrado conductores con tu correo de dueño.</p>';
   } else {
     const dKey = emailToKey(myEmail);
-    const drv = state.drivers[dKey] || { stock: {} };
+    const drv = state.drivers[dKey] || { stock: {}, stockKg: {} };
     const rows = Object.entries(drv.stock || {})
       .filter(([, q]) => Number(q) > 0)
       .map(([pid, q]) => {
         const p = state.products[pid];
-        return `<tr><td>${escapeHtml(p?.name || pid)}</td><td><strong>${q} ${p?.unit || ''}</strong></td><td>${formatCOP(p?.price || 0)}</td></tr>`;
+        const isWeighted = isWeightedProduct(p);
+        const kgVal = Number(drv.stockKg?.[pid] || 0);
+        const dispText = isWeighted ? `${q} ${p?.unit || ''} (${kgVal.toFixed(2)} kg)` : `${q} ${p?.unit || ''}`;
+        const priceText = isWeighted ? `${formatCOP(p?.price || 0)} / kg` : formatCOP(p?.price || 0);
+        return `<tr><td>${escapeHtml(p?.name || pid)}</td><td><strong>${dispText}</strong></td><td>${priceText}</td></tr>`;
       })
       .join('');
     $('driver-stock-list').innerHTML = rows
@@ -1225,14 +1417,20 @@ function renderPosView() {
   $('pos-products-grid').innerHTML = prods.length
     ? prods
         .map((p) => {
+          const isWeighted = isWeightedProduct(p);
           const avail = getAvailableStockForCurrentUser(p.id);
+          const availKg = isWeighted ? getAvailableKgForCurrentUser(p.id) : 0;
           const price = getEffectiveUnitPrice(p.id, currentClient);
-          const outClass = avail <= 0 ? 'out-of-stock' : '';
+          const outClass = (avail <= 0 || (isWeighted && availKg <= 0)) ? 'out-of-stock' : '';
+          const priceLabel = isWeighted ? `${formatCOP(price)} / kg` : `${formatCOP(price)} / ${p.unit}`;
+          const stockLabel = isWeighted
+            ? `Disp: ${avail} ${p.unit} (${availKg.toFixed(2)} kg)`
+            : `Disp: ${avail} ${p.unit}`;
           return `
             <button type="button" class="pos-prod-btn ${outClass}" onclick="addToPosCart('${p.id}')">
               <strong>${escapeHtml(p.name)}</strong>
-              <span class="price-tag">${formatCOP(price)} / ${p.unit}</span>
-              <span class="stock-tag">Disp: ${avail} ${p.unit}</span>
+              <span class="price-tag">${priceLabel}</span>
+              <span class="stock-tag">${stockLabel}</span>
             </button>
           `;
         })
@@ -1252,23 +1450,45 @@ function renderPosCart() {
   }
 
   container.innerHTML = state.cart
-    .map(
-      (item, idx) => `
-      <div class="cart-item">
-        <div style="flex:1;">
-          <strong>${escapeHtml(item.name)}</strong>
-          <div class="muted">${formatCOP(item.price)} x ${item.qty} ${item.unit} = <strong>${formatCOP(item.price * item.qty)}</strong></div>
+    .map((item, idx) => {
+      const sub = getCartItemSubtotal(item);
+      if (item.isWeighted) {
+        return `
+          <div class="cart-item" style="flex-wrap:wrap;">
+            <div style="flex:1 1 180px;">
+              <strong>${escapeHtml(item.name)}</strong>
+              <div class="muted">${formatCOP(item.price)}/kg × ${item.kg || 0} kg (${item.qty} ${item.unit}) = <strong>${formatCOP(sub)}</strong></div>
+            </div>
+            <div class="cart-item-controls">
+              <div style="display:flex; flex-direction:column; align-items:center;">
+                <small class="muted" style="font-size:0.68rem;">Unid.</small>
+                <input type="number" class="cart-qty-input" step="1" min="1" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Unidades" />
+              </div>
+              <div style="display:flex; flex-direction:column; align-items:center;">
+                <small class="muted" style="font-size:0.68rem;">Peso (kg)</small>
+                <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.kg || ''}" placeholder="0.00" onchange="updateCartItemKg(${idx}, this.value)" title="Peso en kilos" />
+              </div>
+              <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeCartItem(${idx})">✕</button>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="cart-item">
+          <div style="flex:1;">
+            <strong>${escapeHtml(item.name)}</strong>
+            <div class="muted">${formatCOP(item.price)} x ${item.qty} ${item.unit} = <strong>${formatCOP(sub)}</strong></div>
+          </div>
+          <div class="cart-item-controls">
+            <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Cantidad" />
+            <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeCartItem(${idx})">✕</button>
+          </div>
         </div>
-        <div class="cart-item-controls">
-          <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Cantidad" />
-          <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeCartItem(${idx})">✕</button>
-        </div>
-      </div>
-    `
-    )
+      `;
+    })
     .join('');
 
-  const subtotal = state.cart.reduce((acc, i) => acc + i.qty * i.price, 0);
+  const subtotal = state.cart.reduce((acc, i) => acc + getCartItemSubtotal(i), 0);
   $('pos-subtotal').textContent = formatCOP(subtotal);
   updatePosChange();
 }
@@ -1292,14 +1512,26 @@ function renderBodegaView() {
         <tbody>
           ${prods
             .map((p) => {
+              const isWeighted = isWeightedProduct(p);
               const inRoutes = driversArr.reduce((sum, d) => sum + Number(d.stock?.[p.id] || 0), 0);
+              const inRoutesKg = isWeighted
+                ? driversArr.reduce((sum, d) => sum + Number(d.stockKg?.[p.id] || 0), 0)
+                : 0;
+              const bodegaCell = isWeighted
+                ? `<span class="badge badge-green">${p.stock} ${p.unit}</span><br><small class="muted">${Number(p.stockKg || 0).toFixed(2)} kg</small>`
+                : `<span class="badge badge-green">${p.stock} ${p.unit}</span>`;
+              const rutasCell = isWeighted
+                ? `${inRoutes} ${p.unit}<br><small class="muted">${inRoutesKg.toFixed(2)} kg</small>`
+                : `${inRoutes} ${p.unit}`;
+              const costCell = isWeighted ? `${formatCOP(p.cost)} / kg` : formatCOP(p.cost);
+              const priceCell = isWeighted ? `<strong>${formatCOP(p.price)} / kg</strong>` : `<strong>${formatCOP(p.price)}</strong>`;
               return `
                 <tr>
-                  <td><strong>${escapeHtml(p.name)}</strong> (${p.unit})</td>
-                  <td><span class="badge badge-green">${p.stock} ${p.unit}</span></td>
-                  <td>${inRoutes} ${p.unit}</td>
-                  <td>${formatCOP(p.cost)}</td>
-                  <td><strong>${formatCOP(p.price)}</strong></td>
+                  <td><strong>${escapeHtml(p.name)}</strong> (${isWeighted ? `${p.unit} + kg` : p.unit})</td>
+                  <td>${bodegaCell}</td>
+                  <td>${rutasCell}</td>
+                  <td>${costCell}</td>
+                  <td>${priceCell}</td>
                   <td><button type="button" class="btn btn-outline btn-sm" onclick="openProductModal('${p.id}')">Editar</button></td>
                 </tr>
               `;
@@ -1321,7 +1553,7 @@ function renderBodegaView() {
                 <td>${pu.date}</td>
                 <td>${escapeHtml(pu.supplier)}</td>
                 <td>${escapeHtml(pu.productName)}</td>
-                <td>${pu.qty}</td>
+                <td>${pu.isWeighted ? `${pu.qty} (${pu.kg} kg)` : pu.qty}</td>
                 <td><strong>${formatCOP(pu.totalCost)}</strong></td>
               </tr>
             `
@@ -1335,14 +1567,24 @@ function renderBodegaView() {
 function renderRutasView() {
   const driversEntries = Object.entries(state.drivers);
   const prods = Object.values(state.products);
+  const prevProd = $('dispatch-product-select').value;
 
   $('dispatch-driver-select').innerHTML = driversEntries.length
     ? driversEntries.map(([k, d]) => `<option value="${k}">${escapeHtml(d.name)} (${escapeHtml(d.email)})</option>`).join('')
     : '<option value="">No hay conductores registrados</option>';
 
   $('dispatch-product-select').innerHTML = prods.length
-    ? prods.map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (Disp: ${p.stock} ${p.unit})</option>`).join('')
+    ? prods
+        .map((p) => {
+          const disp = isWeightedProduct(p)
+            ? `Disp: ${p.stock} ${p.unit} / ${Number(p.stockKg || 0).toFixed(2)} kg`
+            : `Disp: ${p.stock} ${p.unit}`;
+          return `<option value="${p.id}" ${p.id === prevProd ? 'selected' : ''}>${escapeHtml(p.name)} (${disp})</option>`;
+        })
+        .join('')
     : '<option value="">No hay productos en bodega</option>';
+
+  handleDispatchProductChange();
 
   const today = todayISO();
   $('routes-liquidation-list').innerHTML = driversEntries.length
@@ -1355,7 +1597,12 @@ function renderRutasView() {
           const nequiToday = drvSalesToday.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
           const stockBadges = Object.entries(drv.stock || {})
             .filter(([, q]) => Number(q) > 0)
-            .map(([pid, q]) => `<span class="badge badge-amber">${escapeHtml(state.products[pid]?.name || pid)}: ${q}</span>`)
+            .map(([pid, q]) => {
+              const p = state.products[pid];
+              const kgVal = Number(drv.stockKg?.[pid] || 0);
+              const extraKg = isWeightedProduct(p) ? ` (${kgVal.toFixed(2)} kg)` : '';
+              return `<span class="badge badge-amber">${escapeHtml(p?.name || pid)}: ${q}${extraKg}</span>`;
+            })
             .join(' ');
 
           return `
@@ -1377,7 +1624,10 @@ function renderRutasView() {
         <thead><tr><th>Fecha / Hora</th><th>Conductor</th><th>Producto</th><th>Cantidad</th></tr></thead>
         <tbody>
           ${disps
-            .map((d) => `<tr><td>${d.date} ${d.time}</td><td>${escapeHtml(d.driverName)}</td><td>${escapeHtml(d.productName)}</td><td><strong>${d.qty}</strong></td></tr>`)
+            .map(
+              (d) =>
+                `<tr><td>${d.date} ${d.time}</td><td>${escapeHtml(d.driverName)}</td><td>${escapeHtml(d.productName)}</td><td><strong>${d.isWeighted ? `${d.qty} (${d.kg} kg)` : d.qty}</strong></td></tr>`
+            )
             .join('')}
         </tbody>
       </table>`

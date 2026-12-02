@@ -305,11 +305,15 @@
               </div>
               <div class="form-group flex-1">
                 <label for="dispatch-product-select">Producto en Bodega</label>
-                <select id="dispatch-product-select" required></select>
+                <select id="dispatch-product-select" required onchange="handleDispatchProductChange()"></select>
               </div>
               <div class="form-group flex-1">
-                <label for="dispatch-qty">Cantidad a cargar</label>
+                <label id="dispatch-qty-label" for="dispatch-qty">Cantidad a cargar</label>
                 <input type="number" id="dispatch-qty" step="0.01" min="0.01" required placeholder="Ej: 25" />
+              </div>
+              <div class="form-group flex-1 hidden" id="dispatch-kg-group">
+                <label for="dispatch-kg">Peso total a cargar (kg)</label>
+                <input type="number" id="dispatch-kg" step="0.01" min="0.01" placeholder="Ej: 62.5" />
               </div>
             </div>
             <button type="submit" class="btn btn-primary">Despachar a Ruta</button>
@@ -451,6 +455,13 @@
           <label for="prod-name">Nombre del producto</label>
           <input type="text" id="prod-name" required placeholder="Ej: Queso Doble Crema Bloque" />
         </div>
+        <div class="form-group">
+          <label for="prod-mode">Modalidad de control y venta</label>
+          <select id="prod-mode" onchange="toggleProductModeFields()">
+            <option value="fixed">Por unidad o peso fijo (ej: Yogurt, Bolsa, o solo Kilos)</option>
+            <option value="unit_kg">Por unidades pesadas en Kilos (ej: Queso por piezas/bloques + kg)</option>
+          </select>
+        </div>
         <div class="form-row">
           <div class="form-group flex-1">
             <label for="prod-unit">Unidad de medida</label>
@@ -462,17 +473,21 @@
             </select>
           </div>
           <div class="form-group flex-1">
-            <label for="prod-stock">Stock inicial en Bodega</label>
+            <label id="prod-stock-label" for="prod-stock">Stock inicial en Bodega</label>
             <input type="number" id="prod-stock" step="0.01" min="0" value="0" required />
+          </div>
+          <div class="form-group flex-1 hidden" id="prod-stock-kg-group">
+            <label for="prod-stock-kg">Kilos iniciales en Bodega (kg)</label>
+            <input type="number" id="prod-stock-kg" step="0.01" min="0" value="0" />
           </div>
         </div>
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="prod-cost">Costo de Compra ($)</label>
+            <label id="prod-cost-label" for="prod-cost">Costo de Compra ($)</label>
             <input type="number" id="prod-cost" step="10" min="0" required placeholder="Ej: 13500" />
           </div>
           <div class="form-group flex-1">
-            <label for="prod-price">Precio Base Venta ($)</label>
+            <label id="prod-price-label" for="prod-price">Precio Base Venta ($)</label>
             <input type="number" id="prod-price" step="10" min="0" required placeholder="Ej: 16500" />
           </div>
         </div>
@@ -498,11 +513,15 @@
         </div>
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="purch-qty">Cantidad</label>
+            <label id="purch-qty-label" for="purch-qty">Cantidad</label>
             <input type="number" id="purch-qty" step="0.01" min="0.01" required placeholder="Ej: 100" />
           </div>
+          <div class="form-group flex-1 hidden" id="purch-kg-group">
+            <label for="purch-kg">Peso total comprado (kg)</label>
+            <input type="number" id="purch-kg" step="0.01" min="0.01" placeholder="Ej: 245.5" />
+          </div>
           <div class="form-group flex-1">
-            <label for="purch-unit-cost">Costo unitario ($)</label>
+            <label id="purch-unit-cost-label" for="purch-unit-cost">Costo unitario ($)</label>
             <input type="number" id="purch-unit-cost" step="10" min="0" required />
           </div>
         </div>
@@ -588,8 +607,12 @@
             <select id="ret-product" required onchange="prefillReturnPrice()"></select>
           </div>
           <div class="form-group flex-1">
-            <label for="ret-qty">Cantidad</label>
-            <input type="number" id="ret-qty" step="0.01" min="0.01" required />
+            <label id="ret-qty-label" for="ret-qty">Cantidad</label>
+            <input type="number" id="ret-qty" step="0.01" min="0.01" required oninput="prefillReturnPrice()" />
+          </div>
+          <div class="form-group flex-1 hidden" id="ret-kg-group">
+            <label for="ret-kg">Peso devuelto (kg)</label>
+            <input type="number" id="ret-kg" step="0.01" min="0.01" oninput="prefillReturnPrice()" />
           </div>
         </div>
         <div class="form-row">
