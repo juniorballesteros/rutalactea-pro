@@ -388,18 +388,27 @@
         </div>
       </section>
 
-      <!-- VISTA 6: GASTOS Y BALANCE -->
+      <!-- VISTA 6: GASTOS, CONTABILIDAD MENSUAL Y FLUJO DE CAJA -->
       <section id="view-balance" class="view-section hidden">
         <div class="section-header">
           <div>
-            <h3 id="balance-view-title">Gastos y Balance General</h3>
-            <p class="muted">Control de gastos operativos y utilidad real por fechas</p>
+            <h3 id="balance-view-title">Contabilidad Final y Balance Mensual</h3>
+            <p class="muted">Flujo real de plata, compras a proveedores, gastos y utilidad neta</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="openExpenseModal()">+ Registrar Gasto</button>
+          <div class="btn-group">
+            <button type="button" class="btn btn-primary btn-sm" onclick="openExpenseModal()">+ Registrar Gasto</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">🖨️ Imprimir</button>
+            <button type="button" class="btn btn-whatsapp btn-sm" onclick="sendMonthlyBalanceWhatsApp()">📲 Reporte Balance WhatsApp</button>
+          </div>
         </div>
 
-        <div id="balance-filter-card" class="card mb-16">
+        <!-- FILTROS DE MES, RANGO Y CONDUCTOR -->
+        <div class="card mb-16">
           <div class="form-row">
+            <div class="form-group flex-1">
+              <label for="balance-month-picker">Mes rápido</label>
+              <input type="month" id="balance-month-picker" onchange="handleBalanceMonthChange()" />
+            </div>
             <div class="form-group flex-1">
               <label for="balance-start-date">Desde</label>
               <input type="date" id="balance-start-date" onchange="renderBalanceView()" />
@@ -408,36 +417,92 @@
               <label for="balance-end-date">Hasta</label>
               <input type="date" id="balance-end-date" onchange="renderBalanceView()" />
             </div>
-            <div class="form-group flex-1">
+            <div class="form-group flex-1" id="balance-driver-filter-group">
               <label for="balance-driver-filter">Filtrar por Conductor</label>
               <select id="balance-driver-filter" onchange="renderBalanceView()">
                 <option value="ALL">Todos (Empresa Completa)</option>
               </select>
             </div>
           </div>
+        </div>
 
+        <!-- FLUJO REAL DE PLATA (CAJA Y BANCOS) -->
+        <div class="card mb-16">
+          <div class="card-header">
+            <h4>🏦 Manejo Real de Plata (Flujo de Caja en el Periodo)</h4>
+          </div>
           <div class="kpi-grid mt-12">
             <div class="kpi-card kpi-green">
-              <span class="kpi-label">Ventas en Rango</span>
-              <strong id="bal-sales">$0</strong>
+              <span class="kpi-label">(+) Entradas Reales de Plata</span>
+              <strong id="bal-cash-in">$0</strong>
+              <small id="bal-cash-in-sub">Ef: $0 · Nequi: $0 · Abonos: $0</small>
+            </div>
+            <div class="kpi-card kpi-red" id="bal-purchases-card">
+              <span class="kpi-label">(-) Compras a Proveedores</span>
+              <strong id="bal-purchases-out">$0</strong>
+              <small id="bal-purchases-count">0 compras pagadas</small>
+            </div>
+            <div class="kpi-card kpi-amber">
+              <span class="kpi-label">(-) Gastos + Devol. Ef.</span>
+              <strong id="bal-ops-out">$0</strong>
+              <small id="bal-ops-out-sub">Gastos: $0 · Dev. Ef: $0</small>
             </div>
             <div class="kpi-card kpi-blue">
-              <span class="kpi-label">Costo Mercancía</span>
-              <strong id="bal-cogs">$0</strong>
-            </div>
-            <div class="kpi-card kpi-red">
-              <span class="kpi-label">Gastos + Devol.</span>
-              <strong id="bal-expenses">$0</strong>
-            </div>
-            <div class="kpi-card kpi-dark">
-              <span class="kpi-label">Utilidad Neta</span>
-              <strong id="bal-net-profit">$0</strong>
+              <span class="kpi-label">(=) Saldo Neto de Caja</span>
+              <strong id="bal-net-cash">$0</strong>
+              <small>Plata real disponible</small>
             </div>
           </div>
         </div>
 
+        <!-- ESTADO DE RESULTADOS Y CARTERA (SOLO DUEÑO) -->
+        <div id="balance-owner-pnl-card" class="card mb-16">
+          <div class="card-header">
+            <h4>📈 Estado de Resultados y Movimiento de Cartera</h4>
+          </div>
+          <div class="kpi-grid mt-12">
+            <div class="kpi-card kpi-green">
+              <span class="kpi-label">Ventas Totales Facturadas</span>
+              <strong id="bal-sales">$0</strong>
+              <small id="bal-sales-count">0 facturas</small>
+            </div>
+            <div class="kpi-card kpi-blue">
+              <span class="kpi-label">Costo Mercancía Vendida</span>
+              <strong id="bal-cogs">$0</strong>
+              <small>Costo neto de lo vendido</small>
+            </div>
+            <div class="kpi-card kpi-purple">
+              <span class="kpi-label">Cartera del Mes (Fiado vs Abonos)</span>
+              <strong id="bal-credit-delta">$0</strong>
+              <small id="bal-credit-sub">Fiado: $0 · Cobrado: $0</small>
+            </div>
+            <div class="kpi-card kpi-dark">
+              <span class="kpi-label">Utilidad Neta del Periodo</span>
+              <strong id="bal-net-profit">$0</strong>
+              <small>Ventas - Costo - Gastos - Dev.</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- RENDIMIENTO POR CONDUCTOR EN EL PERIODO (SOLO DUEÑO) -->
+        <div id="balance-drivers-card" class="card mb-16">
+          <div class="card-header">
+            <h4>🚚 Resumen Contable por Conductor / Ruta</h4>
+          </div>
+          <div id="balance-drivers-table" class="table-responsive mt-12"></div>
+        </div>
+
+        <!-- MOVIMIENTO POR PRODUCTO EN EL PERIODO -->
+        <div class="card mb-16">
+          <div class="card-header">
+            <h4>🧀 Movimiento y Rentabilidad por Producto</h4>
+          </div>
+          <div id="balance-products-table" class="table-responsive mt-12"></div>
+        </div>
+
+        <!-- GASTOS REGISTRADOS EN EL PERIODO -->
         <div class="card">
-          <h4>💸 Gastos Registrados</h4>
+          <h4>💸 Detalle de Gastos en el Periodo</h4>
           <div id="expenses-list" class="table-responsive mt-12"></div>
         </div>
       </section>

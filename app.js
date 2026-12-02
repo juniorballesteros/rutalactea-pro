@@ -79,6 +79,17 @@ function todayISO() {
   return local.toISOString().split('T')[0];
 }
 
+function monthBounds(ym) {
+  const [yStr, mStr] = String(ym || todayISO().slice(0, 7)).split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const lastDay = new Date(y, m, 0).getDate();
+  return {
+    start: `${yStr}-${mStr}-01`,
+    end: `${yStr}-${mStr}-${String(lastDay).padStart(2, '0')}`
+  };
+}
+
 function nowTimeStr() {
   return new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' });
 }
@@ -466,15 +477,22 @@ function startSession(profile) {
   $('owner-drivers-live-panel').classList.toggle('hidden', !isOwner);
   $('driver-my-stock-panel').classList.toggle('hidden', isOwner);
   $('kpi-profit-card').classList.toggle('hidden', !isOwner);
-  $('balance-filter-card').classList.toggle('hidden', !isOwner);
+  $('balance-driver-filter-group')?.classList.toggle('hidden', !isOwner);
+  $('bal-purchases-card')?.classList.toggle('hidden', !isOwner);
+  $('balance-owner-pnl-card')?.classList.toggle('hidden', !isOwner);
+  $('balance-drivers-card')?.classList.toggle('hidden', !isOwner);
+
   $('pos-stock-source-label').textContent = isOwner
     ? 'Descuenta de: Bodega General'
     : `Descuenta de: Mi Inventario en Ruta (${profile.name})`;
 
   const today = todayISO();
+  const ym = today.slice(0, 7);
+  const bounds = monthBounds(ym);
   if ($('hoy-date-picker')) $('hoy-date-picker').value = today;
-  $('balance-start-date').value = today.slice(0, 8) + '01';
-  $('balance-end-date').value = today;
+  if ($('balance-month-picker')) $('balance-month-picker').value = ym;
+  $('balance-start-date').value = bounds.start;
+  $('balance-end-date').value = bounds.end;
 
   attachWorkspaceListeners();
   switchView('hoy');
@@ -497,6 +515,15 @@ window.saveOwnerPhone = async (e) => {
 window.resetHoyDateToToday = () => {
   if ($('hoy-date-picker')) $('hoy-date-picker').value = todayISO();
   renderHoyView();
+};
+
+window.handleBalanceMonthChange = () => {
+  const ym = $('balance-month-picker')?.value;
+  if (!ym) return;
+  const bounds = monthBounds(ym);
+  $('balance-start-date').value = bounds.start;
+  $('balance-end-date').value = bounds.end;
+  renderBalanceView();
 };
 
 // ============================================================================
@@ -1094,6 +1121,11 @@ window.saveReturn = async (e) => {
     await dbSetPath(`clients/${client.id}/debt`, client.debt);
   }
 
+  const unitCost = Number(prod.cost || 0);
+  const recoveredCost = restock
+    ? (isWeighted ? Number((kg * unitCost).toFixed(2)) : Number((qty * unitCost).toFixed(2)))
+    : 0;
+
   const retId = genId('ret');
   const retObj = {
     id: retId,
@@ -1110,6 +1142,7 @@ window.saveReturn = async (e) => {
     kg,
     amount,
     debtDiscounted,
+    recoveredCost,
     restocked: restock,
     reason: $('ret-reason').value.trim()
   };
@@ -1284,7 +1317,7 @@ window.saveExpense = async (e) => {
 };
 
 // ============================================================================
-// 12. IMPRESIÓN DE TIRILLA Y CIERRE DIARIO DETALLADO POR WHATSAPP
+// 12. IMPRESIÓN DE TIRILLA Y CIERRES POR WHATSAPP (DIARIO Y MENSUAL)
 // ============================================================================
 function buildReceiptText(sale) {
   const line = '--------------------------------';
@@ -1503,6 +1536,159 @@ window.sendDailyCloseWhatsApp = () => {
   window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
 };
 
+function computePeriodAccounting() {
+  const isOwner = state.user.role === 'owner';
+  const startDate = $('balance-start-date')?.value || '2000-01-01';
+  const endDate = $('balance-end-date')?.value || '2099-12-31';
+  const driverFilter = isOwner ? ($('balance-driver-filter')?.value || 'ALL') : state.user.email;
+
+  const salesFiltered = Object.values(state.sales).filter(
+    (s) => s.date >= startDate && s.date <= endDate && (driverFilter === 'ALL' || s.driverEmail === driverFilter)
+  );
+  const abonosFiltered = Object.values(state.abonos).filter(
+    (a) => a.date >= startDate && a.date <= endDate && (driverFilter === 'ALL' || a.driverEmail === driverFilter)
+  );
+  const expFiltered = Object.values(state.expenses).filter(
+    (e) => e.date >= startDate && e.date <= endDate && (driverFilter === 'ALL' || e.driverEmail === driverFilter)
+  );
+  const retFiltered = Object.values(state.returns).filter(
+    (r) => r.date >= startDate && r.date <= endDate && (driverFilter === 'ALL' || r.driverEmail === driverFilter)
+  );
+  const purchFiltered = (isOwner && driverFilter === 'ALL')
+    ? Object.values(state.purchases).filter((p) => p.date >= startDate && p.date <= endDate)
+    : [];
+
+  const cashSales = salesFiltered.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
+  const nequiSales = salesFiltered.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
+  const creditSales = salesFiltered.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
+
+  const cashAbonos = abonosFiltered.filter((a) => a.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const nequiAbonos = abonosFiltered.filter((a) => a.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const totalAbonos = cashAbonos + nequiAbonos;
+
+  const salesSum = salesFiltered.reduce((a, s) => a + Number(s.total || 0), 0);
+  const grossCogs = salesFiltered.reduce((a, s) => a + Number(s.totalCost || 0), 0);
+  const recoveredCogs = retFiltered.reduce((a, r) => a + Number(r.recoveredCost || 0), 0);
+  const netCogs = Math.max(0, grossCogs - recoveredCogs);
+
+  const expSum = expFiltered.reduce((a, e) => a + Number(e.amount || 0), 0);
+  const retSum = retFiltered.reduce((a, r) => a + Number(r.amount || 0), 0);
+  const retCashOut = retFiltered.reduce((a, r) => {
+    const settledDebt = Number(r.debtDiscounted || 0);
+    return a + Math.max(0, Number(r.amount || 0) - settledDebt);
+  }, 0);
+  const purchSum = purchFiltered.reduce((a, p) => a + Number(p.totalCost || 0), 0);
+
+  const totalCashIn = cashSales + nequiSales + totalAbonos;
+  const totalCashOut = purchSum + expSum + retCashOut;
+  const netCashFlow = totalCashIn - totalCashOut;
+  const netProfit = salesSum - netCogs - expSum - retSum;
+  const creditDelta = creditSales - totalAbonos;
+  const totalPendingPortfolio = Object.values(state.clients).reduce((a, c) => a + Number(c.debt || 0), 0);
+
+  return {
+    isOwner,
+    startDate,
+    endDate,
+    driverFilter,
+    salesFiltered,
+    abonosFiltered,
+    expFiltered,
+    retFiltered,
+    purchFiltered,
+    cashSales,
+    nequiSales,
+    creditSales,
+    cashAbonos,
+    nequiAbonos,
+    totalAbonos,
+    salesSum,
+    netCogs,
+    expSum,
+    retSum,
+    retCashOut,
+    purchSum,
+    totalCashIn,
+    totalCashOut,
+    netCashFlow,
+    netProfit,
+    creditDelta,
+    totalPendingPortfolio
+  };
+}
+
+window.sendMonthlyBalanceWhatsApp = () => {
+  const m = computePeriodAccounting();
+  const filterLabel = m.driverFilter === 'ALL' ? 'Empresa Completa' : m.driverFilter;
+
+  const prodMap = {};
+  m.salesFiltered.forEach((s) => {
+    (s.items || []).forEach((it) => {
+      if (!prodMap[it.productId]) {
+        prodMap[it.productId] = {
+          name: it.name,
+          unit: it.unit,
+          isWeighted: Boolean(it.isWeighted),
+          qty: 0,
+          kg: 0,
+          revenue: 0
+        };
+      }
+      prodMap[it.productId].qty += Number(it.qty || 0);
+      prodMap[it.productId].kg += Number(it.kg || 0);
+      prodMap[it.productId].revenue += it.isWeighted
+        ? Number(it.kg || 0) * Number(it.price || 0)
+        : Number(it.qty || 0) * Number(it.price || 0);
+    });
+  });
+
+  const prodLines = Object.values(prodMap).length
+    ? Object.values(prodMap)
+        .map((p) =>
+          p.isWeighted
+            ? `• ${p.name}: *${p.qty} ${p.unit} (${p.kg.toFixed(2)} kg)* → ${formatCOP(p.revenue)}`
+            : `• ${p.name}: *${p.qty} ${p.unit}* → ${formatCOP(p.revenue)}`
+        )
+        .join('\n')
+    : '• Sin ventas de productos en el periodo';
+
+  const lines = [
+    `📑 *BALANCE CONTABLE — ${state.companyName.toUpperCase()}*`,
+    `📅 Periodo: *${m.startDate}* al *${m.endDate}*`,
+    `🔎 Alcance: *${filterLabel}*`,
+    '',
+    `🏦 *FLUJO REAL DE PLATA (CAJA)*`,
+    `➕ Entradas Reales: *${formatCOP(m.totalCashIn)}*`,
+    `   • Ventas Efectivo: ${formatCOP(m.cashSales)}`,
+    `   • Ventas Nequi/Transf.: ${formatCOP(m.nequiSales)}`,
+    `   • Abonos Cobrados: ${formatCOP(m.totalAbonos)}`,
+    `➖ Salidas Reales: *-${formatCOP(m.totalCashOut)}*`,
+    m.isOwner && m.driverFilter === 'ALL' ? `   • Compras a Proveedores: -${formatCOP(m.purchSum)}` : '',
+    `   • Gastos Operativos: -${formatCOP(m.expSum)}`,
+    `   • Devoluciones en Efectivo: -${formatCOP(m.retCashOut)}`,
+    `💰 *SALDO NETO DE CAJA: ${formatCOP(m.netCashFlow)}*`,
+    ''
+  ];
+
+  if (m.isOwner) {
+    lines.push(
+      `📈 *ESTADO DE RESULTADOS Y CARTERA*`,
+      `✅ Ventas Facturadas: *${formatCOP(m.salesSum)}* (${m.salesFiltered.length} facturas)`,
+      `🏭 Costo Mercancía Vendida: *-${formatCOP(m.netCogs)}*`,
+      `💸 Gastos y Devoluciones: *-${formatCOP(m.expSum + m.retSum)}*`,
+      `🏆 *UTILIDAD NETA: ${formatCOP(m.netProfit)}*`,
+      `📝 Fiado en Periodo: ${formatCOP(m.creditSales)} | Cobrado: ${formatCOP(m.totalAbonos)}`,
+      `📒 Cartera Total Acumulada por Cobrar: *${formatCOP(m.totalPendingPortfolio)}*`,
+      ''
+    );
+  }
+
+  lines.push(`🧀 *RESUMEN POR PRODUCTO*`, prodLines);
+
+  const msg = lines.filter((l, idx, arr) => !(l === '' && arr[idx - 1] === '')).join('\n');
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+};
+
 // ============================================================================
 // 13. RENDERIZADO DE TODAS LAS VISTAS
 // ============================================================================
@@ -1552,6 +1738,7 @@ function renderHoyView() {
 
   const totalSales = salesDay.reduce((a, s) => a + Number(s.total || 0), 0);
   const totalCost = salesDay.reduce((a, s) => a + Number(s.totalCost || 0), 0);
+  const recoveredCost = retDay.reduce((a, r) => a + Number(r.recoveredCost || 0), 0);
   const cashSales = salesDay.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
   const nequiSales = salesDay.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
   const creditSales = salesDay.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
@@ -1559,7 +1746,7 @@ function renderHoyView() {
   const nequiAbonos = abonosDay.filter((a) => a.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
   const totalExp = expDay.reduce((a, e) => a + Number(e.amount || 0), 0);
   const totalRet = retDay.reduce((a, r) => a + Number(r.amount || 0), 0);
-  const netProfit = totalSales - totalCost - totalExp - totalRet;
+  const netProfit = totalSales - Math.max(0, totalCost - recoveredCost) - totalExp - totalRet;
 
   $('kpi-sales-total').textContent = formatCOP(totalSales);
   $('kpi-sales-count').textContent = `${salesDay.length} facturas`;
@@ -2047,8 +2234,6 @@ function renderClientsView() {
 
 function renderBalanceView() {
   const isOwner = state.user.role === 'owner';
-  const startDate = $('balance-start-date').value || '2000-01-01';
-  const endDate = $('balance-end-date').value || '2099-12-31';
 
   if (isOwner) {
     const prevVal = $('balance-driver-filter').value || 'ALL';
@@ -2062,34 +2247,140 @@ function renderBalanceView() {
     $('balance-driver-filter').value = prevVal;
   }
 
-  const driverFilter = isOwner ? ($('balance-driver-filter').value || 'ALL') : state.user.email;
+  const m = computePeriodAccounting();
 
-  const salesFiltered = Object.values(state.sales).filter(
-    (s) => s.date >= startDate && s.date <= endDate && (driverFilter === 'ALL' || s.driverEmail === driverFilter)
-  );
-  const expFiltered = Object.values(state.expenses).filter(
-    (e) => e.date >= startDate && e.date <= endDate && (driverFilter === 'ALL' || e.driverEmail === driverFilter)
-  );
-  const retFiltered = Object.values(state.returns).filter(
-    (r) => r.date >= startDate && r.date <= endDate && (driverFilter === 'ALL' || r.driverEmail === driverFilter)
-  );
+  // KPIs Flujo Real de Caja
+  $('bal-cash-in').textContent = formatCOP(m.totalCashIn);
+  $('bal-cash-in-sub').textContent = `Ef: ${formatCOP(m.cashSales)} · Nequi: ${formatCOP(m.nequiSales)} · Abonos: ${formatCOP(m.totalAbonos)}`;
+  $('bal-purchases-out').textContent = formatCOP(m.purchSum);
+  $('bal-purchases-count').textContent = `${m.purchFiltered.length} compras a proveedores`;
+  $('bal-ops-out').textContent = formatCOP(m.expSum + m.retCashOut);
+  $('bal-ops-out-sub').textContent = `Gastos: ${formatCOP(m.expSum)} · Dev. Ef: ${formatCOP(m.retCashOut)}`;
+  $('bal-net-cash').textContent = formatCOP(m.netCashFlow);
 
-  const salesSum = salesFiltered.reduce((a, s) => a + Number(s.total || 0), 0);
-  const cogsSum = salesFiltered.reduce((a, s) => a + Number(s.totalCost || 0), 0);
-  const expSum = expFiltered.reduce((a, e) => a + Number(e.amount || 0), 0);
-  const retSum = retFiltered.reduce((a, r) => a + Number(r.amount || 0), 0);
-  const netProfit = salesSum - cogsSum - expSum - retSum;
+  // KPIs Estado de Resultados y Cartera (Dueño)
+  if (isOwner) {
+    $('bal-sales').textContent = formatCOP(m.salesSum);
+    $('bal-sales-count').textContent = `${m.salesFiltered.length} facturas`;
+    $('bal-cogs').textContent = formatCOP(m.netCogs);
+    const deltaSign = m.creditDelta > 0 ? '+' : '';
+    $('bal-credit-delta').textContent = `${deltaSign}${formatCOP(m.creditDelta)}`;
+    $('bal-credit-sub').textContent = `Fiado: ${formatCOP(m.creditSales)} · Cobrado: ${formatCOP(m.totalAbonos)}`;
+    $('bal-net-profit').textContent = formatCOP(m.netProfit);
 
-  $('bal-sales').textContent = formatCOP(salesSum);
-  $('bal-cogs').textContent = formatCOP(cogsSum);
-  $('bal-expenses').textContent = formatCOP(expSum + retSum);
-  $('bal-net-profit').textContent = formatCOP(netProfit);
+    // Tabla Comparativa por Conductor / Ruta
+    const staffList = [
+      { email: state.user.email, name: `${state.user.name} (Bodega / Dueño)` },
+      ...Object.values(state.drivers).map((d) => ({ email: d.email, name: `🚚 ${d.name}` }))
+    ];
 
-  const visibleExpenses = Object.values(state.expenses)
-    .filter((e) => isOwner || e.driverEmail === state.user.email)
-    .reverse()
-    .slice(0, 20);
+    $('balance-drivers-table').innerHTML = `<table>
+      <thead>
+        <tr>
+          <th>Responsable / Ruta</th>
+          <th>Ventas</th>
+          <th>Efectivo</th>
+          <th>Nequi</th>
+          <th>Fiado</th>
+          <th>Abonos</th>
+          <th>Gastos</th>
+          <th>Neto Ruta</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${staffList
+          .map((st) => {
+            const dSales = m.salesFiltered.filter((s) => s.driverEmail === st.email);
+            const dAbonos = m.abonosFiltered.filter((a) => a.driverEmail === st.email);
+            const dExp = m.expFiltered.filter((e) => e.driverEmail === st.email);
+            const dRet = m.retFiltered.filter((r) => r.driverEmail === st.email);
 
+            const vTot = dSales.reduce((a, s) => a + Number(s.total || 0), 0);
+            const vCash = dSales.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
+            const vNequi = dSales.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
+            const vCred = dSales.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
+            const abTot = dAbonos.reduce((a, x) => a + Number(x.amount || 0), 0);
+            const abCash = dAbonos.filter((x) => x.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
+            const exTot = dExp.reduce((a, e) => a + Number(e.amount || 0), 0);
+            const retCash = dRet.reduce((a, r) => a + Math.max(0, Number(r.amount || 0) - Number(r.debtDiscounted || 0)), 0);
+            const netRouteCash = vCash + abCash - exTot - retCash;
+
+            return `
+              <tr>
+                <td><strong>${escapeHtml(st.name)}</strong></td>
+                <td><strong>${formatCOP(vTot)}</strong></td>
+                <td>${formatCOP(vCash)}</td>
+                <td>${formatCOP(vNequi)}</td>
+                <td>${formatCOP(vCred)}</td>
+                <td>${formatCOP(abTot)}</td>
+                <td>${formatCOP(exTot)}</td>
+                <td><strong>${formatCOP(netRouteCash)}</strong></td>
+              </tr>
+            `;
+          })
+          .join('')}
+      </tbody>
+    </table>`;
+  }
+
+  // Tabla Movimiento por Producto en el Periodo
+  const prodStats = {};
+  m.salesFiltered.forEach((s) => {
+    (s.items || []).forEach((it) => {
+      if (!prodStats[it.productId]) {
+        prodStats[it.productId] = {
+          name: it.name,
+          unit: it.unit,
+          isWeighted: Boolean(it.isWeighted),
+          qty: 0,
+          kg: 0,
+          revenue: 0,
+          cost: 0
+        };
+      }
+      prodStats[it.productId].qty += Number(it.qty || 0);
+      prodStats[it.productId].kg += Number(it.kg || 0);
+      prodStats[it.productId].revenue += it.isWeighted
+        ? Number(it.kg || 0) * Number(it.price || 0)
+        : Number(it.qty || 0) * Number(it.price || 0);
+      prodStats[it.productId].cost += it.isWeighted
+        ? Number(it.kg || 0) * Number(it.cost || 0)
+        : Number(it.qty || 0) * Number(it.cost || 0);
+    });
+  });
+
+  const prodRows = Object.values(prodStats);
+  $('balance-products-table').innerHTML = prodRows.length
+    ? `<table>
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>Cantidad Vendida</th>
+            <th>Total Vendido</th>
+            ${isOwner ? '<th>Costo</th><th>Margen Bruto</th>' : ''}
+          </tr>
+        </thead>
+        <tbody>
+          ${prodRows
+            .map((p) => {
+              const qtyLabel = p.isWeighted ? `${p.qty} ${p.unit} (${p.kg.toFixed(2)} kg)` : `${p.qty} ${p.unit}`;
+              const margin = p.revenue - p.cost;
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(p.name)}</strong></td>
+                  <td>${qtyLabel}</td>
+                  <td><strong>${formatCOP(p.revenue)}</strong></td>
+                  ${isOwner ? `<td>${formatCOP(p.cost)}</td><td><strong>${formatCOP(margin)}</strong></td>` : ''}
+                </tr>
+              `;
+            })
+            .join('')}
+        </tbody>
+      </table>`
+    : '<p class="muted">Sin ventas de productos en este rango de fechas.</p>';
+
+  // Gastos del periodo seleccionado
+  const visibleExpenses = [...m.expFiltered].reverse();
   $('expenses-list').innerHTML = visibleExpenses.length
     ? `<table>
         <thead><tr><th>Fecha</th><th>Responsable</th><th>Categoría</th><th>Detalle</th><th>Monto</th></tr></thead>
@@ -2109,7 +2400,7 @@ function renderBalanceView() {
             .join('')}
         </tbody>
       </table>`
-    : '<p class="muted">No hay gastos registrados.</p>';
+    : '<p class="muted">No hay gastos registrados en este periodo.</p>';
 }
 
 // ============================================================================

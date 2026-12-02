@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rutalactea-pro-v5';
+const CACHE_NAME = 'rutalactea-pro-v6';
 const ASSETS = [
   './',
   './index.html',
