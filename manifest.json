@@ -1,0 +1,25 @@
+{
+  "name": "RutaLáctea Pro - Distribuidora de Quesos y Lácteos",
+  "short_name": "RutaLáctea",
+  "description": "Sistema POS, control de bodega, rutas de conductores, cartera y balance para distribuidoras de quesos y lácteos.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f5132",
+  "theme_color": "#157347",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23157347'/%3E%3Cpath d='M120 310 L260 150 L392 260 L392 350 L120 350 Z' fill='%23ffc107'/%3E%3Ccircle cx='220' cy='290' r='22' fill='%23157347'/%3E%3Ccircle cx='300' cy='275' r='16' fill='%23157347'/%3E%3Ccircle cx='340' cy='315' r='18' fill='%23157347'/%3E%3Cpath d='M120 310 L392 260' stroke='%23e0a800' stroke-width='10'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23157347'/%3E%3Cpath d='M120 310 L260 150 L392 260 L392 350 L120 350 Z' fill='%23ffc107'/%3E%3Ccircle cx='220' cy='290' r='22' fill='%23157347'/%3E%3Ccircle cx='300' cy='275' r='16' fill='%23157347'/%3E%3Ccircle cx='340' cy='315' r='18' fill='%23157347'/%3E%3Cpath d='M120 310 L392 260' stroke='%23e0a800' stroke-width='10'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
