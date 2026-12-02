@@ -4,6 +4,7 @@ import {
   getAuth,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
@@ -230,6 +231,66 @@ window.toggleRegisterRoleFields = () => {
   $('reg-owner-email-group').classList.toggle('hidden', role !== 'driver');
 };
 
+async function resolveOrRecoverUserProfile(fbUser) {
+  const userRef = ref(db, `users/${fbUser.uid}`);
+  const snap = await get(userRef);
+  if (snap.exists()) {
+    return snap.val();
+  }
+
+  const email = (fbUser.email || '').toLowerCase();
+  const workspaceId = emailToKey(email);
+  const wsSnap = await get(ref(db, `workspaces/${workspaceId}`));
+  const wsData = wsSnap.exists() ? wsSnap.val() : {};
+  const recoveredProfile = {
+    uid: fbUser.uid,
+    email,
+    name: wsData.ownerName || fbUser.displayName || email.split('@')[0],
+    role: 'owner',
+    workspaceId,
+    companyName: wsData.companyName || APP_DEFAULTS.appName
+  };
+
+  await set(userRef, recoveredProfile);
+  if (!wsSnap.exists()) {
+    await update(ref(db, `workspaces/${workspaceId}`), {
+      companyName: recoveredProfile.companyName,
+      ownerEmail: email,
+      ownerName: recoveredProfile.name
+    });
+  }
+  return recoveredProfile;
+}
+
+window.handleForgotPassword = async () => {
+  const email = ($('login-email')?.value || '').trim().toLowerCase();
+  if (!email) {
+    showToast('Escribe tu correo arriba y vuelve a pulsar Restablecer');
+    $('login-email')?.focus();
+    return;
+  }
+  if (!isFirebaseConfigured || !auth) {
+    showToast('En modo prueba local puedes entrar con cualquier contraseña');
+    return;
+  }
+  try {
+    await sendPasswordResetEmail(auth, email);
+    alert(
+      `✅ Correo de restablecimiento enviado a:\n${email}\n\n` +
+      `Revisa tu bandeja de entrada (o la carpeta de Spam), abre el enlace de Firebase para cambiar la clave y luego inicia sesión aquí.`
+    );
+  } catch (err) {
+    console.error(err);
+    if (err.code === 'auth/user-not-found') {
+      showToast('Ese correo aún no está registrado. Usa "Crear Cuenta".');
+    } else if (err.code === 'auth/invalid-email') {
+      showToast('Escribe un correo electrónico válido.');
+    } else {
+      showToast('No se pudo enviar el correo: ' + (err.message || err.code));
+    }
+  }
+};
+
 window.handleRegister = async (e) => {
   e.preventDefault();
   const role = $('reg-role').value;
@@ -322,7 +383,13 @@ window.handleRegister = async (e) => {
     showToast('¡Registro exitoso!');
   } catch (err) {
     console.error(err);
-    showToast('Error al registrar: ' + (err.message || 'Verifica tus datos'));
+    if (err.code === 'auth/email-already-in-use') {
+      $('login-email').value = email;
+      switchAuthTab('login');
+      showToast('Este correo ya existe. Inicia sesión o usa "¿Olvidaste tu contraseña?".');
+    } else {
+      showToast('Error al registrar: ' + (err.message || 'Verifica tus datos'));
+    }
   }
 };
 
@@ -352,11 +419,19 @@ window.handleLogin = async (e) => {
   }
 
   try {
-    await signInWithEmailAndPassword(auth, email, password);
+    const cred = await signInWithEmailAndPassword(auth, email, password);
+    const profile = await resolveOrRecoverUserProfile(cred.user);
+    if (!state.user) {
+      startSession(profile);
+    }
     showToast('Bienvenido de nuevo');
   } catch (err) {
     console.error(err);
-    showToast('Correo o contraseña incorrectos');
+    if (err.code === 'auth/too-many-requests') {
+      showToast('Demasiados intentos. Espera un minuto o restablece tu contraseña.');
+    } else {
+      showToast('Contraseña incorrecta. Si no la recuerdas, pulsa "¿Olvidaste tu contraseña?".');
+    }
   }
 };
 
@@ -1306,7 +1381,6 @@ window.sendDailyCloseWhatsApp = () => {
   }, 0);
   const efectivoNeto = cashVentas + cashAbonos - totalGastos - devolEfectivo;
 
-  // Resumen por producto vendido en el día
   const soldByProd = {};
   salesDay.forEach((s) => {
     (s.items || []).forEach((it) => {
@@ -1338,7 +1412,6 @@ window.sendDailyCloseWhatsApp = () => {
         .join('\n')
     : '• Sin productos vendidos';
 
-  // Detalle de cada venta cliente por cliente
   const salesDetailLines = salesDay.length
     ? salesDay
         .map((s, idx) => {
@@ -1548,7 +1621,6 @@ function renderHoyView() {
       : '<p class="muted">No tienes mercancía asignada en tu ruta en este momento.</p>';
   }
 
-  // CUADRE DIARIO DE MERCANCÍA (SALIDAS VS VENTAS VS DEVOLUCIONES)
   $('daily-goods-title').textContent = isOwner
     ? `📦 Cuadre Diario de Mercancía (${selectedDate})`
     : `📦 Mi Cuadre Diario de Carga y Ventas (${selectedDate})`;
@@ -1630,7 +1702,6 @@ function renderHoyView() {
       </table>`
     : '<p class="muted">No hubo salidas ni ventas de mercancía en esta fecha.</p>';
 
-  // DETALLE COMPLETO DE VENTAS DEL DÍA
   $('today-sales-header').textContent = `🧾 Detalle de Ventas del Día (${salesDay.length} facturas — ${selectedDate})`;
   const sortedSales = [...salesDay].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   $('today-sales-list').innerHTML = sortedSales.length
@@ -1668,7 +1739,6 @@ function renderHoyView() {
         .join('')
     : '<p class="muted">No hay ventas registradas en esta fecha.</p>';
 
-  // ABONOS, GASTOS Y DEVOLUCIONES DEL DÍA
   const otherRows = [];
   abonosDay.forEach((ab) => {
     otherRows.push(`
@@ -2102,9 +2172,13 @@ if (!isFirebaseConfigured) {
       $('auth-screen').classList.remove('hidden');
       return;
     }
-    const snap = await get(ref(db, `users/${fbUser.uid}`));
-    if (snap.exists() && !state.user) {
-      startSession(snap.val());
+    try {
+      const profile = await resolveOrRecoverUserProfile(fbUser);
+      if (profile && !state.user) {
+        startSession(profile);
+      }
+    } catch (err) {
+      console.error('Error recuperando perfil:', err);
     }
   });
 }
