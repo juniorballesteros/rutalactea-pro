@@ -70,6 +70,11 @@
           <input type="text" id="reg-company" placeholder="Ej: Distribuidora Lácteos del Valle" />
         </div>
 
+        <div class="form-group" id="reg-owner-phone-group">
+          <label for="reg-owner-phone">WhatsApp del Dueño (para recibir cierres diarios)</label>
+          <input type="tel" id="reg-owner-phone" placeholder="Ej: 3101234567" />
+        </div>
+
         <div class="form-group hidden" id="reg-owner-email-group">
           <label for="reg-owner-email">Correo del Dueño (para vincular tu ruta)</label>
           <input type="email" id="reg-owner-email" placeholder="correo-del-dueno@empresa.com" />
@@ -115,19 +120,24 @@
     <!-- CONTENIDO PRINCIPAL -->
     <main class="main-content">
 
-      <!-- VISTA 1: HOY / RESUMEN EN VIVO -->
+      <!-- VISTA 1: HOY / CONTABILIDAD DIARIA -->
       <section id="view-hoy" class="view-section">
         <div class="section-header">
           <div>
             <h3 id="hoy-title">Resumen de Hoy</h3>
             <p id="hoy-date-label" class="muted">Fecha actual</p>
           </div>
-          <button type="button" class="btn btn-whatsapp btn-sm" onclick="sendDailyCloseWhatsApp()">📲 Cierre WhatsApp</button>
+          <div class="btn-group" style="align-items:center;">
+            <input type="date" id="hoy-date-picker" onchange="renderHoyView()" style="width:auto; padding:7px 10px; font-size:0.86rem;" />
+            <button type="button" class="btn btn-outline btn-sm" onclick="resetHoyDateToToday()">Hoy</button>
+            <button type="button" id="btn-config-owner-phone" class="btn btn-outline btn-sm owner-only" onclick="openOwnerPhoneModal()">⚙️ WhatsApp Dueño</button>
+            <button type="button" class="btn btn-whatsapp btn-sm" onclick="sendDailyCloseWhatsApp()">📲 Cierre WhatsApp</button>
+          </div>
         </div>
 
         <div class="kpi-grid">
           <div class="kpi-card kpi-green">
-            <span class="kpi-label">Ventas Hoy</span>
+            <span class="kpi-label">Ventas del Día</span>
             <strong id="kpi-sales-total">$0</strong>
             <small id="kpi-sales-count">0 facturas</small>
           </div>
@@ -142,7 +152,7 @@
             <small>Ventas + Abonos dig.</small>
           </div>
           <div class="kpi-card kpi-amber">
-            <span class="kpi-label">Fiado Hoy</span>
+            <span class="kpi-label">Fiado del Día</span>
             <strong id="kpi-credit-total">$0</strong>
             <small>Por cobrar</small>
           </div>
@@ -161,7 +171,7 @@
         <!-- MONITOR DE CONDUCTORES EN VIVO (SOLO DUEÑO) -->
         <div id="owner-drivers-live-panel" class="card mt-16">
           <div class="card-header">
-            <h4>🚚 Estado de Conductores en Ruta (Hoy)</h4>
+            <h4>🚚 Estado de Conductores en Ruta (Fecha Seleccionada)</h4>
             <button type="button" class="btn btn-primary btn-sm" onclick="switchView('rutas')">+ Despachar Carga</button>
           </div>
           <div id="drivers-live-list" class="drivers-grid">
@@ -178,13 +188,31 @@
           <div id="driver-stock-list" class="table-responsive"></div>
         </div>
 
-        <!-- VENTAS RECIENTES DE HOY -->
+        <!-- CUADRE DIARIO DE MERCANCÍA (LO QUE SALIÓ VS LO VENDIDO) -->
         <div class="card mt-16">
           <div class="card-header">
-            <h4>🧾 Movimientos y Ventas de Hoy</h4>
+            <h4 id="daily-goods-title">📦 Cuadre Diario de Mercancía (Salidas vs. Ventas)</h4>
+          </div>
+          <div id="daily-goods-summary-table" class="table-responsive"></div>
+        </div>
+
+        <!-- DETALLE DE VENTAS DEL DÍA -->
+        <div class="card mt-16">
+          <div class="card-header">
+            <h4 id="today-sales-header">🧾 Detalle de Ventas del Día (Cliente, Qué y Cuánto)</h4>
           </div>
           <div id="today-sales-list" class="sales-list">
-            <p class="muted">No hay ventas registradas hoy.</p>
+            <p class="muted">No hay ventas registradas en esta fecha.</p>
+          </div>
+        </div>
+
+        <!-- ABONOS, GASTOS Y DEVOLUCIONES DEL DÍA -->
+        <div class="card mt-16">
+          <div class="card-header">
+            <h4>💵 Abonos, Gastos y Devoluciones del Día</h4>
+          </div>
+          <div id="today-other-movements-list">
+            <p class="muted">Sin abonos, gastos ni devoluciones en esta fecha.</p>
           </div>
         </div>
       </section>
@@ -443,6 +471,23 @@
   </div>
 
   <!-- MODALES -->
+  <div id="modal-owner-phone" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h4>📲 WhatsApp del Dueño para Cierres</h4>
+        <button type="button" class="btn-close" onclick="closeModal('modal-owner-phone')">✕</button>
+      </div>
+      <form onsubmit="saveOwnerPhone(event)">
+        <p class="muted mb-12">Cuando tus conductores pulsen <strong>"Cierre WhatsApp"</strong> al terminar su ruta, toda su contabilidad diaria llegará directamente a este número.</p>
+        <div class="form-group">
+          <label for="owner-phone-input">Número de WhatsApp (10 dígitos)</label>
+          <input type="tel" id="owner-phone-input" required placeholder="Ej: 3101234567" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar Número</button>
+      </form>
+    </div>
+  </div>
+
   <div id="modal-product" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-header">

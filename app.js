@@ -45,6 +45,7 @@ const state = {
   user: null,
   workspaceId: null,
   companyName: APP_DEFAULTS.appName,
+  ownerPhone: '',
   products: {},
   drivers: {},
   clients: {},
@@ -123,6 +124,7 @@ function saveLocalCache() {
   try {
     const payload = {
       companyName: state.companyName,
+      ownerPhone: state.ownerPhone,
       products: state.products,
       drivers: state.drivers,
       clients: state.clients,
@@ -145,6 +147,7 @@ function loadLocalCache() {
     if (!raw) return;
     const data = JSON.parse(raw);
     state.companyName = data.companyName || state.companyName;
+    state.ownerPhone = data.ownerPhone || state.ownerPhone || '';
     state.products = data.products || {};
     state.drivers = data.drivers || {};
     state.clients = data.clients || {};
@@ -193,6 +196,7 @@ function attachWorkspaceListeners() {
   onValue(wsRef, (snap) => {
     const data = snap.val() || {};
     state.companyName = data.companyName || state.companyName;
+    state.ownerPhone = data.ownerPhone || '';
     state.products = data.products || {};
     state.drivers = data.drivers || {};
     state.clients = data.clients || {};
@@ -222,6 +226,7 @@ window.switchAuthTab = (tab) => {
 window.toggleRegisterRoleFields = () => {
   const role = $('reg-role').value;
   $('reg-company-group').classList.toggle('hidden', role !== 'owner');
+  $('reg-owner-phone-group').classList.toggle('hidden', role !== 'owner');
   $('reg-owner-email-group').classList.toggle('hidden', role !== 'driver');
 };
 
@@ -232,6 +237,7 @@ window.handleRegister = async (e) => {
   const email = $('reg-email').value.trim().toLowerCase();
   const password = $('reg-password').value;
   const companyInput = $('reg-company').value.trim();
+  const ownerPhoneInput = ($('reg-owner-phone')?.value || '').trim().replace(/\D/g, '');
   const ownerEmailInput = $('reg-owner-email').value.trim().toLowerCase();
 
   if (role === 'owner' && !companyInput) {
@@ -255,6 +261,10 @@ window.handleRegister = async (e) => {
       companyName: companyInput || 'Distribuidora Demo'
     };
     localStorage.setItem('rutalactea_demo_user', JSON.stringify(profile));
+    if (role === 'owner' && ownerPhoneInput) {
+      state.ownerPhone = ownerPhoneInput;
+      saveLocalCache();
+    }
     if (role === 'driver') {
       loadLocalCache();
       const dKey = emailToKey(email);
@@ -294,7 +304,8 @@ window.handleRegister = async (e) => {
       await update(ref(db, `workspaces/${workspaceId}`), {
         companyName: resolvedCompany,
         ownerEmail: email,
-        ownerName: name
+        ownerName: name,
+        ownerPhone: ownerPhoneInput
       });
     } else {
       const dKey = emailToKey(email);
@@ -386,12 +397,32 @@ function startSession(profile) {
     : `Descuenta de: Mi Inventario en Ruta (${profile.name})`;
 
   const today = todayISO();
+  if ($('hoy-date-picker')) $('hoy-date-picker').value = today;
   $('balance-start-date').value = today.slice(0, 8) + '01';
   $('balance-end-date').value = today;
 
   attachWorkspaceListeners();
   switchView('hoy');
 }
+
+window.openOwnerPhoneModal = () => {
+  $('owner-phone-input').value = state.ownerPhone || '';
+  openModal('modal-owner-phone');
+};
+
+window.saveOwnerPhone = async (e) => {
+  e.preventDefault();
+  const phone = $('owner-phone-input').value.trim().replace(/\D/g, '');
+  state.ownerPhone = phone;
+  await dbSetPath('ownerPhone', phone);
+  closeModal('modal-owner-phone');
+  showToast('WhatsApp del dueño guardado correctamente');
+};
+
+window.resetHoyDateToToday = () => {
+  if ($('hoy-date-picker')) $('hoy-date-picker').value = todayISO();
+  renderHoyView();
+};
 
 // ============================================================================
 // 6. NAVEGACIÓN ENTRE VISTAS Y MODALES
@@ -981,6 +1012,13 @@ window.saveReturn = async (e) => {
   const amount = Number($('ret-amount').value) || 0;
   const restock = $('ret-restock').value === 'yes';
 
+  let debtDiscounted = 0;
+  if (client && Number(client.debt || 0) > 0 && amount > 0) {
+    debtDiscounted = Math.min(Number(client.debt), amount);
+    client.debt = Math.max(0, Number(client.debt) - debtDiscounted);
+    await dbSetPath(`clients/${client.id}/debt`, client.debt);
+  }
+
   const retId = genId('ret');
   const retObj = {
     id: retId,
@@ -996,6 +1034,7 @@ window.saveReturn = async (e) => {
     qty,
     kg,
     amount,
+    debtDiscounted,
     restocked: restock,
     reason: $('ret-reason').value.trim()
   };
@@ -1021,11 +1060,6 @@ window.saveReturn = async (e) => {
         }
       }
     }
-  }
-
-  if (client && Number(client.debt || 0) > 0 && amount > 0) {
-    client.debt = Math.max(0, Number(client.debt) - amount);
-    await dbSetPath(`clients/${client.id}/debt`, client.debt);
   }
 
   state.returns[retId] = retObj;
@@ -1175,7 +1209,7 @@ window.saveExpense = async (e) => {
 };
 
 // ============================================================================
-// 12. IMPRESIÓN DE TIRILLA (RAWBT ANDROID + IPHONE AIRPRINT + WHATSAPP)
+// 12. IMPRESIÓN DE TIRILLA Y CIERRE DIARIO DETALLADO POR WHATSAPP
 // ============================================================================
 function buildReceiptText(sale) {
   const line = '--------------------------------';
@@ -1240,40 +1274,160 @@ window.sendReceiptWhatsApp = () => {
 };
 
 window.sendDailyCloseWhatsApp = () => {
-  const today = todayISO();
+  const selectedDate = $('hoy-date-picker')?.value || todayISO();
   const isOwner = state.user.role === 'owner';
   const myEmail = state.user.email;
+  const dKey = emailToKey(myEmail);
 
-  const salesToday = Object.values(state.sales).filter(
-    (s) => s.date === today && (isOwner || s.driverEmail === myEmail)
+  const salesDay = Object.values(state.sales)
+    .filter((s) => s.date === selectedDate && (isOwner || s.driverEmail === myEmail))
+    .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+  const abonosDay = Object.values(state.abonos).filter(
+    (a) => a.date === selectedDate && (isOwner || a.driverEmail === myEmail)
   );
-  const abonosToday = Object.values(state.abonos).filter(
-    (a) => a.date === today && (isOwner || a.driverEmail === myEmail)
+  const expDay = Object.values(state.expenses).filter(
+    (x) => x.date === selectedDate && (isOwner || x.driverEmail === myEmail)
   );
-  const expToday = Object.values(state.expenses).filter(
-    (x) => x.date === today && (isOwner || x.driverEmail === myEmail)
+  const retDay = Object.values(state.returns).filter(
+    (r) => r.date === selectedDate && (isOwner || r.driverEmail === myEmail)
   );
 
-  const totalVentas = salesToday.reduce((a, s) => a + Number(s.total || 0), 0);
-  const cashVentas = salesToday.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
-  const nequiVentas = salesToday.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
-  const fiadoVentas = salesToday.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
-  const cashAbonos = abonosToday.filter((x) => x.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
-  const nequiAbonos = abonosToday.filter((x) => x.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
-  const totalGastos = expToday.reduce((a, x) => a + Number(x.amount || 0), 0);
+  const totalVentas = salesDay.reduce((a, s) => a + Number(s.total || 0), 0);
+  const cashVentas = salesDay.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
+  const nequiVentas = salesDay.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
+  const fiadoVentas = salesDay.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
+  const cashAbonos = abonosDay.filter((x) => x.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const nequiAbonos = abonosDay.filter((x) => x.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const totalGastos = expDay.reduce((a, x) => a + Number(x.amount || 0), 0);
+  const totalDevol = retDay.reduce((a, r) => a + Number(r.amount || 0), 0);
+  const devolEfectivo = retDay.reduce((a, r) => {
+    const settledDebt = Number(r.debtDiscounted || 0);
+    return a + Math.max(0, Number(r.amount || 0) - settledDebt);
+  }, 0);
+  const efectivoNeto = cashVentas + cashAbonos - totalGastos - devolEfectivo;
 
-  const msg =
-    `📊 *CIERRE DIARIO - ${state.companyName}*\n` +
-    `📅 Fecha: ${today}\n` +
-    `👤 Reporta: ${state.user.name}\n\n` +
-    `✅ Ventas Totales: *${formatCOP(totalVentas)}* (${salesToday.length} facturas)\n` +
-    `💵 Efectivo (Ventas + Abonos): *${formatCOP(cashVentas + cashAbonos)}*\n` +
-    `📱 Nequi/Transf.: *${formatCOP(nequiVentas + nequiAbonos)}*\n` +
-    `📝 Fiado Hoy: *${formatCOP(fiadoVentas)}*\n` +
-    `💸 Gastos Hoy: *${formatCOP(totalGastos)}*\n` +
-    `💰 *Efectivo Neto a Entregar: ${formatCOP(cashVentas + cashAbonos - totalGastos)}*`;
+  // Resumen por producto vendido en el día
+  const soldByProd = {};
+  salesDay.forEach((s) => {
+    (s.items || []).forEach((it) => {
+      if (!soldByProd[it.productId]) {
+        soldByProd[it.productId] = {
+          name: it.name,
+          unit: it.unit,
+          isWeighted: Boolean(it.isWeighted),
+          qty: 0,
+          kg: 0,
+          total: 0
+        };
+      }
+      soldByProd[it.productId].qty += Number(it.qty || 0);
+      soldByProd[it.productId].kg += Number(it.kg || 0);
+      soldByProd[it.productId].total += it.isWeighted
+        ? Number(it.kg || 0) * Number(it.price || 0)
+        : Number(it.qty || 0) * Number(it.price || 0);
+    });
+  });
 
-  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+  const prodSummaryLines = Object.values(soldByProd).length
+    ? Object.values(soldByProd)
+        .map((p) =>
+          p.isWeighted
+            ? `• ${p.name}: *${p.qty} ${p.unit} (${p.kg.toFixed(2)} kg)* = ${formatCOP(p.total)}`
+            : `• ${p.name}: *${p.qty} ${p.unit}* = ${formatCOP(p.total)}`
+        )
+        .join('\n')
+    : '• Sin productos vendidos';
+
+  // Detalle de cada venta cliente por cliente
+  const salesDetailLines = salesDay.length
+    ? salesDay
+        .map((s, idx) => {
+          const itemsStr = (s.items || [])
+            .map((it) =>
+              it.isWeighted
+                ? `   - ${it.name}: ${it.qty} ${it.unit} (${it.kg} kg) × ${formatCOP(it.price)}/kg = ${formatCOP(it.kg * it.price)}`
+                : `   - ${it.name}: ${it.qty} ${it.unit} × ${formatCOP(it.price)} = ${formatCOP(it.qty * it.price)}`
+            )
+            .join('\n');
+          return `${idx + 1}. *${s.clientName}* (${s.time} · ${s.method.toUpperCase()}) → *${formatCOP(s.total)}*\n${itemsStr}`;
+        })
+        .join('\n')
+    : '• Sin ventas registradas';
+
+  const abonosLines = abonosDay.length
+    ? abonosDay
+        .map((ab) => `• ${ab.clientName} (${ab.method.toUpperCase()}): *${formatCOP(ab.amount)}*`)
+        .join('\n')
+    : '';
+
+  const gastosLines = expDay.length
+    ? expDay
+        .map((ex) => `• ${ex.category} (${ex.desc}): *-${formatCOP(ex.amount)}*`)
+        .join('\n')
+    : '';
+
+  const devolLines = retDay.length
+    ? retDay
+        .map((rt) => {
+          const cant = rt.isWeighted ? `${rt.qty} ${rt.productName} (${rt.kg} kg)` : `${rt.qty} ${rt.productName}`;
+          return `• ${rt.clientName} — ${cant}: *-${formatCOP(rt.amount)}*`;
+        })
+        .join('\n')
+    : '';
+
+  let stockSobranteLines = '';
+  if (!isOwner) {
+    const drv = state.drivers[dKey] || { stock: {}, stockKg: {} };
+    const sobrantes = Object.entries(drv.stock || {})
+      .filter(([, q]) => Number(q) > 0)
+      .map(([pid, q]) => {
+        const p = state.products[pid];
+        const kgVal = Number(drv.stockKg?.[pid] || 0);
+        return isWeightedProduct(p)
+          ? `• ${p?.name || pid}: *${q} ${p?.unit || ''} (${kgVal.toFixed(2)} kg)*`
+          : `• ${p?.name || pid}: *${q} ${p?.unit || ''}*`;
+      });
+    stockSobranteLines = sobrantes.length ? sobrantes.join('\n') : '• Vehículo vacío (0 sobrantes)';
+  }
+
+  const sections = [
+    `📊 *CONTABILIDAD DIARIA — ${state.companyName.toUpperCase()}*`,
+    `📅 Fecha: *${selectedDate}*`,
+    `👤 Reporta: *${state.user.name}* (${isOwner ? 'Administrador' : 'Conductor'})`,
+    '',
+    `💰 *RESUMEN DE PLATA*`,
+    `✅ Ventas Totales: *${formatCOP(totalVentas)}* (${salesDay.length} facturas)`,
+    `💵 Ventas Efectivo: *${formatCOP(cashVentas)}*`,
+    `📱 Ventas Nequi/Transf.: *${formatCOP(nequiVentas)}*`,
+    `📝 Ventas Fiadas: *${formatCOP(fiadoVentas)}*`,
+    `🤝 Abonos Cobrados: *${formatCOP(cashAbonos + nequiAbonos)}* (Ef: ${formatCOP(cashAbonos)} | Nequi: ${formatCOP(nequiAbonos)})`,
+    `💸 Gastos del Día: *-${formatCOP(totalGastos)}*`,
+    `↩️ Devoluciones del Día: *-${formatCOP(totalDevol)}*`,
+    `🏦 *EFECTIVO NETO A ENTREGAR: ${formatCOP(efectivoNeto)}*`,
+    '',
+    `📦 *TOTAL MERCANCÍA VENDIDA*`,
+    prodSummaryLines,
+    '',
+    `🧾 *DETALLE DE VENTAS POR CLIENTE*`,
+    salesDetailLines
+  ];
+
+  if (abonosLines) {
+    sections.push('', `💵 *ABONOS COBRADOS*`, abonosLines);
+  }
+  if (gastosLines) {
+    sections.push('', `💸 *DETALLE DE GASTOS*`, gastosLines);
+  }
+  if (devolLines) {
+    sections.push('', `↩️ *DETALLE DE DEVOLUCIONES*`, devolLines);
+  }
+  if (!isOwner) {
+    sections.push('', `🚚 *INVENTARIO SOBRANTE EN VEHÍCULO*`, stockSobranteLines);
+  }
+
+  const msg = sections.join('\n');
+  const targetPhone = !isOwner && state.ownerPhone ? `${APP_DEFAULTS.whatsappCountryCode}${state.ownerPhone}` : '';
+  window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
 };
 
 // ============================================================================
@@ -1293,38 +1447,49 @@ function renderAll() {
 
 function renderHoyView() {
   const today = todayISO();
+  const picker = $('hoy-date-picker');
+  if (picker && !picker.value) picker.value = today;
+  const selectedDate = picker?.value || today;
+  const isToday = selectedDate === today;
+
   const isOwner = state.user.role === 'owner';
   const myEmail = state.user.email;
+  const myDriverKey = emailToKey(myEmail);
 
-  $('hoy-title').textContent = isOwner ? 'Resumen General de Hoy' : `Mi Ruta Hoy — ${state.user.name}`;
-  $('hoy-date-label').textContent = `Fecha: ${today}`;
+  $('hoy-title').textContent = isOwner
+    ? (isToday ? 'Resumen General de Hoy' : 'Contabilidad Diaria')
+    : (isToday ? `Mi Ruta Hoy — ${state.user.name}` : `Mi Ruta — ${state.user.name}`);
+  $('hoy-date-label').textContent = `Fecha consultada: ${selectedDate}${isToday ? ' (Hoy)' : ''}`;
 
-  const salesToday = Object.values(state.sales).filter(
-    (s) => s.date === today && (isOwner || s.driverEmail === myEmail)
+  const salesDay = Object.values(state.sales).filter(
+    (s) => s.date === selectedDate && (isOwner || s.driverEmail === myEmail)
   );
-  const abonosToday = Object.values(state.abonos).filter(
-    (a) => a.date === today && (isOwner || a.driverEmail === myEmail)
+  const abonosDay = Object.values(state.abonos).filter(
+    (a) => a.date === selectedDate && (isOwner || a.driverEmail === myEmail)
   );
-  const expToday = Object.values(state.expenses).filter(
-    (e) => e.date === today && (isOwner || e.driverEmail === myEmail)
+  const expDay = Object.values(state.expenses).filter(
+    (e) => e.date === selectedDate && (isOwner || e.driverEmail === myEmail)
   );
-  const retToday = Object.values(state.returns).filter(
-    (r) => r.date === today && (isOwner || r.driverEmail === myEmail)
+  const retDay = Object.values(state.returns).filter(
+    (r) => r.date === selectedDate && (isOwner || r.driverEmail === myEmail)
+  );
+  const dispDay = Object.values(state.dispatches).filter(
+    (d) => d.date === selectedDate && (isOwner || d.driverKey === myDriverKey)
   );
 
-  const totalSales = salesToday.reduce((a, s) => a + Number(s.total || 0), 0);
-  const totalCost = salesToday.reduce((a, s) => a + Number(s.totalCost || 0), 0);
-  const cashSales = salesToday.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
-  const nequiSales = salesToday.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
-  const creditSales = salesToday.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
-  const cashAbonos = abonosToday.filter((a) => a.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
-  const nequiAbonos = abonosToday.filter((a) => a.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
-  const totalExp = expToday.reduce((a, e) => a + Number(e.amount || 0), 0);
-  const totalRet = retToday.reduce((a, r) => a + Number(r.amount || 0), 0);
+  const totalSales = salesDay.reduce((a, s) => a + Number(s.total || 0), 0);
+  const totalCost = salesDay.reduce((a, s) => a + Number(s.totalCost || 0), 0);
+  const cashSales = salesDay.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
+  const nequiSales = salesDay.filter((s) => s.method === 'nequi').reduce((a, s) => a + Number(s.total || 0), 0);
+  const creditSales = salesDay.filter((s) => s.method === 'fiado').reduce((a, s) => a + Number(s.total || 0), 0);
+  const cashAbonos = abonosDay.filter((a) => a.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const nequiAbonos = abonosDay.filter((a) => a.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
+  const totalExp = expDay.reduce((a, e) => a + Number(e.amount || 0), 0);
+  const totalRet = retDay.reduce((a, r) => a + Number(r.amount || 0), 0);
   const netProfit = totalSales - totalCost - totalExp - totalRet;
 
   $('kpi-sales-total').textContent = formatCOP(totalSales);
-  $('kpi-sales-count').textContent = `${salesToday.length} facturas`;
+  $('kpi-sales-count').textContent = `${salesDay.length} facturas`;
   $('kpi-cash-total').textContent = formatCOP(cashSales + cashAbonos);
   $('kpi-nequi-total').textContent = formatCOP(nequiSales + nequiAbonos);
   $('kpi-credit-total').textContent = formatCOP(creditSales);
@@ -1337,10 +1502,10 @@ function renderHoyView() {
     $('drivers-live-list').innerHTML = driversArr.length
       ? driversArr
           .map(([dKey, drv]) => {
-            const drvSales = salesToday.filter((s) => s.driverEmail === drv.email);
+            const drvSales = salesDay.filter((s) => s.driverEmail === drv.email);
             const drvTotal = drvSales.reduce((a, s) => a + Number(s.total || 0), 0);
             const drvCash = drvSales.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
-            const lastSale = drvSales.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+            const lastSale = [...drvSales].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
             const stockItems = Object.entries(drv.stock || {})
               .filter(([, q]) => Number(q) > 0)
               .map(([pid, q]) => {
@@ -1357,17 +1522,16 @@ function renderHoyView() {
                   <strong>🚚 ${escapeHtml(drv.name)}</strong>
                   <span class="badge badge-green">Vendió: ${formatCOP(drvTotal)}</span>
                 </div>
-                <p class="muted">Efectivo en mano: <strong>${formatCOP(drvCash)}</strong> (${drvSales.length} ventas)</p>
-                <p class="muted mt-8">📦 <strong>En vehículo:</strong> ${stockItems || 'Sin carga asignada'}</p>
-                <p class="muted mt-8">🕒 Última venta: ${lastSale ? `${lastSale.time} (${escapeHtml(lastSale.clientName)})` : 'Sin ventas hoy'}</p>
+                <p class="muted">Efectivo en fecha: <strong>${formatCOP(drvCash)}</strong> (${drvSales.length} ventas)</p>
+                <p class="muted mt-8">📦 <strong>En vehículo ahora:</strong> ${stockItems || 'Sin carga asignada'}</p>
+                <p class="muted mt-8">🕒 Última venta: ${lastSale ? `${lastSale.time} (${escapeHtml(lastSale.clientName)})` : 'Sin ventas en fecha'}</p>
               </div>
             `;
           })
           .join('')
       : '<p class="muted">Aún no se han registrado conductores con tu correo de dueño.</p>';
   } else {
-    const dKey = emailToKey(myEmail);
-    const drv = state.drivers[dKey] || { stock: {}, stockKg: {} };
+    const drv = state.drivers[myDriverKey] || { stock: {}, stockKg: {} };
     const rows = Object.entries(drv.stock || {})
       .filter(([, q]) => Number(q) > 0)
       .map(([pid, q]) => {
@@ -1384,25 +1548,166 @@ function renderHoyView() {
       : '<p class="muted">No tienes mercancía asignada en tu ruta en este momento.</p>';
   }
 
-  const sortedSales = salesToday.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  // CUADRE DIARIO DE MERCANCÍA (SALIDAS VS VENTAS VS DEVOLUCIONES)
+  $('daily-goods-title').textContent = isOwner
+    ? `📦 Cuadre Diario de Mercancía (${selectedDate})`
+    : `📦 Mi Cuadre Diario de Carga y Ventas (${selectedDate})`;
+
+  const prodStats = {};
+  const ensureProdStat = (pid, fallbackName = pid) => {
+    if (!prodStats[pid]) {
+      const p = state.products[pid];
+      prodStats[pid] = {
+        id: pid,
+        name: p?.name || fallbackName,
+        unit: p?.unit || 'unid',
+        isWeighted: isWeightedProduct(p),
+        outQty: 0,
+        outKg: 0,
+        soldQty: 0,
+        soldKg: 0,
+        soldMoney: 0,
+        retQty: 0,
+        retKg: 0
+      };
+    }
+    return prodStats[pid];
+  };
+
+  dispDay.forEach((d) => {
+    const st = ensureProdStat(d.productId, d.productName);
+    st.outQty += Number(d.qty || 0);
+    st.outKg += Number(d.kg || 0);
+  });
+
+  salesDay.forEach((s) => {
+    (s.items || []).forEach((it) => {
+      const st = ensureProdStat(it.productId, it.name);
+      st.soldQty += Number(it.qty || 0);
+      st.soldKg += Number(it.kg || 0);
+      st.soldMoney += it.isWeighted
+        ? Number(it.kg || 0) * Number(it.price || 0)
+        : Number(it.qty || 0) * Number(it.price || 0);
+    });
+  });
+
+  retDay.forEach((r) => {
+    const st = ensureProdStat(r.productId, r.productName);
+    st.retQty += Number(r.qty || 0);
+    st.retKg += Number(r.kg || 0);
+  });
+
+  const statsArr = Object.values(prodStats);
+  $('daily-goods-summary-table').innerHTML = statsArr.length
+    ? `<table>
+        <thead>
+          <tr>
+            <th>Producto</th>
+            <th>${isOwner ? 'Salió a Rutas' : 'Cargado'}</th>
+            <th>Vendido</th>
+            <th>Devuelto</th>
+            <th>Total Vendido ($)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${statsArr
+            .map((st) => {
+              const outStr = st.isWeighted ? `${st.outQty} ${st.unit} (${st.outKg.toFixed(2)} kg)` : `${st.outQty} ${st.unit}`;
+              const soldStr = st.isWeighted ? `${st.soldQty} ${st.unit} (${st.soldKg.toFixed(2)} kg)` : `${st.soldQty} ${st.unit}`;
+              const retStr = st.isWeighted ? `${st.retQty} ${st.unit} (${st.retKg.toFixed(2)} kg)` : `${st.retQty} ${st.unit}`;
+              return `
+                <tr>
+                  <td><strong>${escapeHtml(st.name)}</strong></td>
+                  <td>${outStr}</td>
+                  <td><strong>${soldStr}</strong></td>
+                  <td>${retStr}</td>
+                  <td><strong>${formatCOP(st.soldMoney)}</strong></td>
+                </tr>
+              `;
+            })
+            .join('')}
+        </tbody>
+      </table>`
+    : '<p class="muted">No hubo salidas ni ventas de mercancía en esta fecha.</p>';
+
+  // DETALLE COMPLETO DE VENTAS DEL DÍA
+  $('today-sales-header').textContent = `🧾 Detalle de Ventas del Día (${salesDay.length} facturas — ${selectedDate})`;
+  const sortedSales = [...salesDay].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   $('today-sales-list').innerHTML = sortedSales.length
     ? sortedSales
-        .map(
-          (s) => `
-          <div class="sale-row">
-            <div>
-              <strong>${escapeHtml(s.clientName)}</strong>
-              <div class="muted">${s.time} · Vendedor: ${escapeHtml(s.driverName)} · ${s.method.toUpperCase()}</div>
+        .map((s) => {
+          const badgeClass =
+            s.method === 'efectivo' ? 'badge-green' : (s.method === 'fiado' ? 'badge-red' : 'badge-amber');
+          const itemsBreakdown = (s.items || [])
+            .map((it) => {
+              const lineStr = it.isWeighted
+                ? `${escapeHtml(it.name)}: <strong>${it.qty} ${it.unit} (${it.kg} kg)</strong> × ${formatCOP(it.price)}/kg = ${formatCOP(it.kg * it.price)}`
+                : `${escapeHtml(it.name)}: <strong>${it.qty} ${it.unit}</strong> × ${formatCOP(it.price)} = ${formatCOP(it.qty * it.price)}`;
+              return `<div style="font-size:0.82rem; color:#334155; margin-top:2px;">• ${lineStr}</div>`;
+            })
+            .join('');
+
+          return `
+            <div class="sale-row" style="align-items:flex-start;">
+              <div style="flex:1;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <strong>${escapeHtml(s.clientName)}</strong>
+                  <span class="badge ${badgeClass}">${s.method.toUpperCase()}</span>
+                </div>
+                <div class="muted">${s.time} · Vendedor: ${escapeHtml(s.driverName)}</div>
+                <div class="mt-8">${itemsBreakdown}</div>
+                ${s.note ? `<div class="muted" style="font-size:0.78rem; margin-top:4px;">📝 ${escapeHtml(s.note)}</div>` : ''}
+              </div>
+              <div style="text-align:right; flex-shrink:0;">
+                <strong style="font-size:1.05rem;">${formatCOP(s.total)}</strong><br>
+                <button type="button" class="btn btn-outline btn-sm mt-8" onclick="openReceiptModalById('${s.id}')">🧾 Tirilla</button>
+              </div>
             </div>
-            <div style="text-align:right;">
-              <strong>${formatCOP(s.total)}</strong><br>
-              <button type="button" class="btn btn-outline btn-sm mt-8" onclick="openReceiptModalById('${s.id}')">🧾 Tirilla</button>
-            </div>
-          </div>
-        `
-        )
+          `;
+        })
         .join('')
-    : '<p class="muted">No hay ventas registradas hoy.</p>';
+    : '<p class="muted">No hay ventas registradas en esta fecha.</p>';
+
+  // ABONOS, GASTOS Y DEVOLUCIONES DEL DÍA
+  const otherRows = [];
+  abonosDay.forEach((ab) => {
+    otherRows.push(`
+      <div class="sale-row">
+        <div>
+          <span class="badge badge-green">ABONO</span> <strong>${escapeHtml(ab.clientName)}</strong>
+          <div class="muted">${ab.time} · Cobró: ${escapeHtml(ab.driverName)} · ${ab.method.toUpperCase()}</div>
+        </div>
+        <strong style="color:#16a34a;">+${formatCOP(ab.amount)}</strong>
+      </div>
+    `);
+  });
+  expDay.forEach((ex) => {
+    otherRows.push(`
+      <div class="sale-row">
+        <div>
+          <span class="badge badge-red">GASTO</span> <strong>${escapeHtml(ex.category)}</strong> — ${escapeHtml(ex.desc)}
+          <div class="muted">${ex.time} · Registró: ${escapeHtml(ex.driverName)}</div>
+        </div>
+        <strong style="color:#dc2626;">-${formatCOP(ex.amount)}</strong>
+      </div>
+    `);
+  });
+  retDay.forEach((rt) => {
+    const cantStr = rt.isWeighted ? `${rt.qty} (${rt.kg} kg)` : `${rt.qty}`;
+    otherRows.push(`
+      <div class="sale-row">
+        <div>
+          <span class="badge badge-amber">DEVOLUCIÓN</span> <strong>${escapeHtml(rt.clientName)}</strong> — ${escapeHtml(rt.productName)} (${cantStr})
+          <div class="muted">${rt.time} · ${escapeHtml(rt.reason || 'Sin motivo')} · ${rt.restocked ? 'Reintegrado a stock' : 'Merma'}</div>
+        </div>
+        <strong style="color:#d97706;">-${formatCOP(rt.amount)}</strong>
+      </div>
+    `);
+  });
+
+  $('today-other-movements-list').innerHTML = otherRows.length
+    ? otherRows.join('')
+    : '<p class="muted">Sin abonos, gastos ni devoluciones en esta fecha.</p>';
 }
 
 function renderPosView() {
@@ -1804,5 +2109,6 @@ if (!isFirebaseConfigured) {
   });
 }
 
+window.renderHoyView = renderHoyView;
 window.renderClientsView = renderClientsView;
 window.renderBalanceView = renderBalanceView;
