@@ -56,16 +56,18 @@ const state = {
   returns: {},
   expenses: {},
   abonos: {},
+  supportTickets: {},
   cart: [],
   lastReceiptText: '',
   lastReceiptPhone: '',
   deferredInstallPrompt: null,
   pendingSwWorker: null,
+  confirmCallback: null,
   activeListeners: []
 };
 
 // ============================================================================
-// 3. UTILIDADES GENERALES
+// 3. UTILIDADES GENERALES Y DIÁLOGOS DE CONFIRMACIÓN
 // ============================================================================
 const $ = (id) => document.getElementById(id);
 
@@ -114,9 +116,25 @@ function showToast(msg) {
   setTimeout(() => el.remove(), 3400);
 }
 
-function confirmAction(message) {
-  return window.confirm(message);
+function openConfirmDialog({ title = '⚠️ Confirmar Acción', message = '', confirmText = 'Confirmar', danger = false, onConfirm }) {
+  $('confirm-modal-title').textContent = title;
+  $('confirm-modal-message').textContent = message;
+  const okBtn = $('confirm-modal-ok-btn');
+  okBtn.textContent = confirmText;
+  okBtn.style.background = danger ? '#dc2626' : '';
+  okBtn.style.borderColor = danger ? '#dc2626' : '';
+  state.confirmCallback = typeof onConfirm === 'function' ? onConfirm : null;
+  openModal('modal-confirm');
 }
+
+window.closeConfirmModal = async (accepted) => {
+  const cb = state.confirmCallback;
+  state.confirmCallback = null;
+  closeModal('modal-confirm');
+  if (accepted && cb) {
+    await cb();
+  }
+};
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -150,7 +168,8 @@ function saveLocalCache() {
       dispatches: state.dispatches,
       returns: state.returns,
       expenses: state.expenses,
-      abonos: state.abonos
+      abonos: state.abonos,
+      supportTickets: state.supportTickets
     };
     localStorage.setItem(getLocalStorageKey(), JSON.stringify(payload));
   } catch (e) {
@@ -174,6 +193,7 @@ function loadLocalCache() {
     state.returns = data.returns || {};
     state.expenses = data.expenses || {};
     state.abonos = data.abonos || {};
+    state.supportTickets = data.supportTickets || {};
   } catch (e) {
     console.warn('Error leyendo caché local:', e);
   }
@@ -189,6 +209,12 @@ async function dbUpdatePath(subPath, updatesObj) {
   saveLocalCache();
   if (!isFirebaseConfigured || !db || !state.workspaceId) return;
   await update(ref(db, `workspaces/${state.workspaceId}/${subPath}`), updatesObj);
+}
+
+async function dbRemovePath(subPath) {
+  saveLocalCache();
+  if (!isFirebaseConfigured || !db || !state.workspaceId) return;
+  await remove(ref(db, `workspaces/${state.workspaceId}/${subPath}`));
 }
 
 function detachWorkspaceListeners() {
@@ -217,6 +243,7 @@ function attachWorkspaceListeners() {
     state.returns = data.returns || {};
     state.expenses = data.expenses || {};
     state.abonos = data.abonos || {};
+    state.supportTickets = data.supportTickets || {};
     saveLocalCache();
     renderAll();
   });
@@ -526,7 +553,7 @@ window.handleBalanceMonthChange = () => {
 };
 
 // ============================================================================
-// 6. NAVEGACIÓN ENTRE VISTAS, SOPORTE Y MODALES
+// 6. NAVEGACIÓN ENTRE VISTAS, BUZÓN DE SOPORTE EN LA NUBE Y MODALES
 // ============================================================================
 window.switchView = (viewName) => {
   document.querySelectorAll('.view-section').forEach((sec) => sec.classList.add('hidden'));
@@ -555,41 +582,113 @@ function getActiveViewName() {
   return activeBtn?.dataset.view || 'hoy';
 }
 
-function buildSupportDiagnosticText(extraNote = '') {
-  const repType = $('support-type')?.value || 'Reporte General';
-  const desc = ($('support-message')?.value || '').trim() || extraNote || 'Sin detalle adicional';
-  return [
-    `🛠️ *REPORTE DE SOPORTE — ${state.companyName.toUpperCase()}*`,
-    `📌 Categoría: *${repType}*`,
-    `👤 Usuario: ${state.user?.name || 'N/A'} (${state.user?.role || 'N/A'})`,
-    `📅 Fecha: ${todayISO()} ${nowTimeStr()}`,
-    `📱 Vista: ${getActiveViewName()} | Conexión: ${navigator.onLine ? 'En línea' : 'Sin señal'}`,
-    `📝 Detalle: ${desc}`
-  ].join('\n');
+function renderSupportTicketsList() {
+  const badge = $('support-pending-badge');
+  const tickets = Object.values(state.supportTickets || {}).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  const pendingCount = tickets.filter((t) => t.status !== 'resuelto').length;
+
+  if (badge) {
+    badge.textContent = String(pendingCount);
+    badge.classList.toggle('hidden', pendingCount === 0);
+  }
+
+  const listEl = $('support-tickets-list');
+  if (!listEl) return;
+
+  const isOwner = state.user?.role === 'owner';
+  listEl.innerHTML = tickets.length
+    ? tickets
+        .slice(0, 12)
+        .map((t) => {
+          const isResolved = t.status === 'resuelto';
+          return `
+            <div class="sale-row" style="align-items:flex-start; padding:8px 0;">
+              <div style="flex:1;">
+                <span class="badge ${isResolved ? 'badge-green' : 'badge-amber'}">${isResolved ? 'RESUELTO' : 'PENDIENTE'}</span>
+                <strong style="font-size:0.85rem;"> ${escapeHtml(t.type)}</strong>
+                <div class="muted" style="font-size:0.78rem;">${escapeHtml(t.date)} ${escapeHtml(t.time)} · ${escapeHtml(t.authorName)}</div>
+                <div style="font-size:0.83rem; margin-top:3px;">${escapeHtml(t.message)}</div>
+              </div>
+              ${isOwner && !isResolved
+                ? `<button type="button" class="btn btn-outline btn-sm" onclick="resolveSupportTicket('${t.id}')">✅ Resolver</button>`
+                : ''}
+            </div>
+          `;
+        })
+        .join('')
+    : '<p class="muted">Sin reportes registrados en el buzón.</p>';
 }
 
 window.openSupportModal = () => {
   if ($('support-message')) $('support-message').value = '';
+  renderSupportTicketsList();
   openModal('modal-support');
 };
 
-window.copySupportDiagnostic = async () => {
-  const text = buildSupportDiagnosticText();
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast('Diagnóstico copiado al portapapeles');
-  } catch {
-    alert(text);
+async function createCloudSupportTicket() {
+  const repType = $('support-type')?.value || 'Reporte General';
+  const desc = ($('support-message')?.value || '').trim();
+  if (!desc) {
+    showToast('Describe la novedad antes de enviar');
+    return null;
   }
+
+  const ticketId = genId('sup');
+  const ticket = {
+    id: ticketId,
+    date: todayISO(),
+    time: nowTimeStr(),
+    timestamp: Date.now(),
+    authorEmail: state.user?.email || '',
+    authorName: state.user?.name || 'Usuario',
+    authorRole: state.user?.role || '',
+    view: getActiveViewName(),
+    online: navigator.onLine,
+    type: repType,
+    message: desc,
+    status: 'pendiente'
+  };
+
+  state.supportTickets[ticketId] = ticket;
+  await dbSetPath(`supportTickets/${ticketId}`, ticket);
+  renderSupportTicketsList();
+  return ticket;
+}
+
+window.saveSupportOnlyCloud = async () => {
+  const ticket = await createCloudSupportTicket();
+  if (!ticket) return;
+  $('support-message').value = '';
+  showToast('Reporte guardado en el buzón de la distribuidora');
 };
 
-window.submitSupportReport = (e) => {
+window.submitSupportReport = async (e) => {
   e.preventDefault();
-  const msg = buildSupportDiagnosticText();
+  const ticket = await createCloudSupportTicket();
+  if (!ticket) return;
+
+  const msg = [
+    `🛠️ *REPORTE DE SOPORTE — ${state.companyName.toUpperCase()}*`,
+    `📌 Categoría: *${ticket.type}*`,
+    `👤 Usuario: ${ticket.authorName} (${ticket.authorRole})`,
+    `📅 Fecha: ${ticket.date} ${ticket.time}`,
+    `📱 Vista: ${ticket.view} | Conexión: ${ticket.online ? 'En línea' : 'Sin señal'}`,
+    `📝 Detalle: ${ticket.message}`
+  ].join('\n');
+
   const targetPhone = state.ownerPhone ? `${APP_DEFAULTS.whatsappCountryCode}${state.ownerPhone}` : '';
   window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
-  closeModal('modal-support');
-  showToast('Reporte listo para enviar por WhatsApp');
+  $('support-message').value = '';
+  showToast('Guardado en buzón y abierto en WhatsApp');
+};
+
+window.resolveSupportTicket = async (ticketId) => {
+  const ticket = state.supportTickets[ticketId];
+  if (!ticket) return;
+  ticket.status = 'resuelto';
+  await dbUpdatePath(`supportTickets/${ticketId}`, { status: 'resuelto' });
+  renderSupportTicketsList();
+  showToast('Reporte marcado como resuelto');
 };
 
 // ============================================================================
@@ -715,6 +814,31 @@ window.savePurchase = async (e) => {
   );
 };
 
+window.deletePurchaseById = (purchId) => {
+  const pu = state.purchases[purchId];
+  if (!pu) return;
+  openConfirmDialog({
+    title: '🗑️ Eliminar Compra a Proveedor',
+    message: `¿Eliminar la compra de ${pu.productName} (${formatCOP(pu.totalCost)})? Se descontarán las unidades/kilos que entraron a bodega.`,
+    confirmText: 'Sí, Eliminar',
+    danger: true,
+    onConfirm: async () => {
+      const prod = state.products[pu.productId];
+      if (prod) {
+        prod.stock = Math.max(0, Number(prod.stock || 0) - Number(pu.qty || 0));
+        if (pu.isWeighted) {
+          prod.stockKg = Math.max(0, Number((Number(prod.stockKg || 0) - Number(pu.kg || 0)).toFixed(2)));
+        }
+        await dbSetPath(`products/${prod.id}`, prod);
+      }
+      delete state.purchases[purchId];
+      await dbRemovePath(`purchases/${purchId}`);
+      renderAll();
+      showToast('Compra eliminada y stock ajustado');
+    }
+  });
+};
+
 // ============================================================================
 // 8. DESPACHO A CONDUCTORES Y LIQUIDACIÓN DE RUTAS (DUEÑO)
 // ============================================================================
@@ -795,7 +919,7 @@ window.handleDispatchToDriver = async (e) => {
   );
 };
 
-window.liquidateDriverRoute = async (dKey) => {
+window.liquidateDriverRoute = (dKey) => {
   const driver = state.drivers[dKey];
   if (!driver) return;
 
@@ -809,35 +933,39 @@ window.liquidateDriverRoute = async (dKey) => {
     return;
   }
 
-  if (!confirmAction(`¿Liquidar la ruta de ${driver.name} y reintegrar el inventario sobrante a bodega?`)) {
-    return;
-  }
-
-  for (const pid of entries) {
-    const qty = Number(stockMap[pid] || 0);
-    const kg = Number(stockKgMap[pid] || 0);
-    const prod = state.products[pid];
-    if (prod) {
-      prod.stock = Number(prod.stock || 0) + qty;
-      if (isWeightedProduct(prod)) {
-        prod.stockKg = Number((Number(prod.stockKg || 0) + kg).toFixed(2));
+  openConfirmDialog({
+    title: '🔄 Liquidar Ruta y Reintegrar Sobrantes',
+    message: `¿Confirmas liquidar la ruta de ${driver.name}? Todo el producto sobrante en su vehículo volverá automáticamente al inventario de Bodega General.`,
+    confirmText: 'Sí, Liquidar Ruta',
+    danger: false,
+    onConfirm: async () => {
+      for (const pid of entries) {
+        const qty = Number(stockMap[pid] || 0);
+        const kg = Number(stockKgMap[pid] || 0);
+        const prod = state.products[pid];
+        if (prod) {
+          prod.stock = Number(prod.stock || 0) + qty;
+          if (isWeightedProduct(prod)) {
+            prod.stockKg = Number((Number(prod.stockKg || 0) + kg).toFixed(2));
+          }
+          await dbSetPath(`products/${pid}`, prod);
+        }
+        driver.stock[pid] = 0;
+        if (driver.stockKg) driver.stockKg[pid] = 0;
       }
-      await dbSetPath(`products/${pid}`, prod);
-    }
-    driver.stock[pid] = 0;
-    if (driver.stockKg) driver.stockKg[pid] = 0;
-  }
 
-  await dbSetPath(`drivers/${dKey}/stock`, driver.stock);
-  if (driver.stockKg) {
-    await dbSetPath(`drivers/${dKey}/stockKg`, driver.stockKg);
-  }
-  renderAll();
-  showToast(`Ruta liquidada: sobrantes de ${driver.name} reintegrados a bodega`);
+      await dbSetPath(`drivers/${dKey}/stock`, driver.stock);
+      if (driver.stockKg) {
+        await dbSetPath(`drivers/${dKey}/stockKg`, driver.stockKg);
+      }
+      renderAll();
+      showToast(`Ruta liquidada: sobrantes de ${driver.name} reintegrados a bodega`);
+    }
+  });
 };
 
 // ============================================================================
-// 9. PUNTO DE VENTA (POS) Y DEVOLUCIONES
+// 9. PUNTO DE VENTA (POS), ANULACIÓN DE VENTAS Y DEVOLUCIONES
 // ============================================================================
 function getAvailableStockForCurrentUser(productId) {
   if (!state.user) return 0;
@@ -963,6 +1091,16 @@ window.updateCartItemKg = (index, val) => {
     item.kg = availKg;
   } else {
     item.kg = kg;
+  }
+  renderPosCart();
+};
+
+window.updateCartItemPrice = (index, val) => {
+  const item = state.cart[index];
+  if (!item) return;
+  const p = Number(val);
+  if (!isNaN(p) && p >= 0) {
+    item.price = p;
   }
   renderPosCart();
 };
@@ -1093,6 +1231,59 @@ window.completePosSale = async () => {
   renderAll();
   openReceiptModal(sale, client?.phone || '');
   showToast('¡Venta registrada con éxito!');
+};
+
+window.voidSaleById = (saleId) => {
+  const sale = state.sales[saleId];
+  if (!sale) return;
+
+  openConfirmDialog({
+    title: '🚫 Anular Factura de Venta',
+    message: `¿Anular la venta de ${sale.clientName} por ${formatCOP(sale.total)}? Se devolverá automáticamente la mercancía al stock y se ajustará el saldo si era fiado.`,
+    confirmText: 'Sí, Anular Venta',
+    danger: true,
+    onConfirm: async () => {
+      const sellerRole = sale.driverRole || (sale.driverEmail === state.user.email ? state.user.role : 'driver');
+      const dKey = emailToKey(sale.driverEmail);
+
+      for (const item of sale.items || []) {
+        if (sellerRole === 'owner' || !state.drivers[dKey]) {
+          const prod = state.products[item.productId];
+          if (prod) {
+            prod.stock = Number(prod.stock || 0) + Number(item.qty || 0);
+            if (item.isWeighted) {
+              prod.stockKg = Number((Number(prod.stockKg || 0) + Number(item.kg || 0)).toFixed(2));
+            }
+            await dbSetPath(`products/${item.productId}`, prod);
+          }
+        } else {
+          state.drivers[dKey].stock = state.drivers[dKey].stock || {};
+          state.drivers[dKey].stock[item.productId] =
+            Number(state.drivers[dKey].stock[item.productId] || 0) + Number(item.qty || 0);
+          await dbSetPath(`drivers/${dKey}/stock/${item.productId}`, state.drivers[dKey].stock[item.productId]);
+
+          if (item.isWeighted) {
+            state.drivers[dKey].stockKg = state.drivers[dKey].stockKg || {};
+            state.drivers[dKey].stockKg[item.productId] = Number(
+              (Number(state.drivers[dKey].stockKg[item.productId] || 0) + Number(item.kg || 0)).toFixed(2)
+            );
+            await dbSetPath(`drivers/${dKey}/stockKg/${item.productId}`, state.drivers[dKey].stockKg[item.productId]);
+          }
+        }
+      }
+
+      if (sale.method === 'fiado' && sale.clientId && state.clients[sale.clientId]) {
+        const cli = state.clients[sale.clientId];
+        cli.debt = Math.max(0, Number(cli.debt || 0) - Number(sale.total || 0));
+        await dbSetPath(`clients/${cli.id}/debt`, cli.debt);
+      }
+
+      delete state.sales[saleId];
+      await dbRemovePath(`sales/${saleId}`);
+      renderAll();
+      showToast('Factura anulada y mercancía devuelta al stock');
+    }
+  });
 };
 
 // DEVOLUCIONES
@@ -1349,6 +1540,23 @@ window.saveExpense = async (e) => {
   closeModal('modal-expense');
   renderAll();
   showToast('Gasto registrado');
+};
+
+window.deleteExpenseById = (expId) => {
+  const ex = state.expenses[expId];
+  if (!ex) return;
+  openConfirmDialog({
+    title: '🗑️ Eliminar Gasto',
+    message: `¿Eliminar el gasto "${ex.category} - ${ex.desc}" por ${formatCOP(ex.amount)}?`,
+    confirmText: 'Sí, Eliminar',
+    danger: true,
+    onConfirm: async () => {
+      delete state.expenses[expId];
+      await dbRemovePath(`expenses/${expId}`);
+      renderAll();
+      showToast('Gasto eliminado');
+    }
+  });
 };
 
 // ============================================================================
@@ -1721,7 +1929,8 @@ window.sendMonthlyBalanceWhatsApp = () => {
   lines.push(`🧀 *RESUMEN POR PRODUCTO*`, prodLines);
 
   const msg = lines.filter((l, idx, arr) => !(l === '' && arr[idx - 1] === '')).join('\n');
-  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+  const targetPhone = !m.isOwner && state.ownerPhone ? `${APP_DEFAULTS.whatsappCountryCode}${state.ownerPhone}` : '';
+  window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
 };
 
 // ============================================================================
@@ -1729,6 +1938,7 @@ window.sendMonthlyBalanceWhatsApp = () => {
 // ============================================================================
 function renderAll() {
   if (!state.user) return;
+  renderSupportTicketsList();
   renderHoyView();
   renderPosView();
   if (state.user.role === 'owner') {
@@ -1781,11 +1991,20 @@ function renderHoyView() {
   const nequiAbonos = abonosDay.filter((a) => a.method === 'nequi').reduce((a, x) => a + Number(x.amount || 0), 0);
   const totalExp = expDay.reduce((a, e) => a + Number(e.amount || 0), 0);
   const totalRet = retDay.reduce((a, r) => a + Number(r.amount || 0), 0);
+  const devolEfectivo = retDay.reduce((a, r) => {
+    const settledDebt = Number(r.debtDiscounted || 0);
+    return a + Math.max(0, Number(r.amount || 0) - settledDebt);
+  }, 0);
+  const grossCash = cashSales + cashAbonos;
+  const netCash = grossCash - totalExp - devolEfectivo;
   const netProfit = totalSales - Math.max(0, totalCost - recoveredCost) - totalExp - totalRet;
 
   $('kpi-sales-total').textContent = formatCOP(totalSales);
   $('kpi-sales-count').textContent = `${salesDay.length} facturas`;
-  $('kpi-cash-total').textContent = formatCOP(cashSales + cashAbonos);
+  $('kpi-cash-total').textContent = formatCOP(netCash);
+  if ($('kpi-cash-sub')) {
+    $('kpi-cash-sub').textContent = `Bruto: ${formatCOP(grossCash)} | Salidas: -${formatCOP(totalExp + devolEfectivo)}`;
+  }
   $('kpi-nequi-total').textContent = formatCOP(nequiSales + nequiAbonos);
   $('kpi-credit-total').textContent = formatCOP(creditSales);
   $('kpi-expenses-total').textContent = formatCOP(totalExp + totalRet);
@@ -1953,7 +2172,10 @@ function renderHoyView() {
               </div>
               <div style="text-align:right; flex-shrink:0;">
                 <strong style="font-size:1.05rem;">${formatCOP(s.total)}</strong><br>
-                <button type="button" class="btn btn-outline btn-sm mt-8" onclick="openReceiptModalById('${s.id}')">🧾 Tirilla</button>
+                <div class="btn-group mt-8" style="justify-content:flex-end;">
+                  <button type="button" class="btn btn-outline btn-sm" onclick="openReceiptModalById('${s.id}')">🧾 Tirilla</button>
+                  <button type="button" class="btn btn-danger-soft btn-sm" onclick="voidSaleById('${s.id}')">🚫 Anular</button>
+                </div>
               </div>
             </div>
           `;
@@ -1980,7 +2202,10 @@ function renderHoyView() {
           <span class="badge badge-red">GASTO</span> <strong>${escapeHtml(ex.category)}</strong> — ${escapeHtml(ex.desc)}
           <div class="muted">${ex.time} · Registró: ${escapeHtml(ex.driverName)}</div>
         </div>
-        <strong style="color:#dc2626;">-${formatCOP(ex.amount)}</strong>
+        <div style="text-align:right;">
+          <strong style="color:#dc2626;">-${formatCOP(ex.amount)}</strong>
+          <button type="button" class="btn btn-danger-soft btn-sm" style="margin-left:6px;" onclick="deleteExpenseById('${ex.id}')">✕</button>
+        </div>
       </div>
     `);
   });
@@ -2052,11 +2277,11 @@ function renderPosCart() {
       if (item.isWeighted) {
         return `
           <div class="cart-item" style="flex-wrap:wrap;">
-            <div style="flex:1 1 180px;">
+            <div style="flex:1 1 170px;">
               <strong>${escapeHtml(item.name)}</strong>
               <div class="muted">${formatCOP(item.price)}/kg × ${item.kg || 0} kg (${item.qty} ${item.unit}) = <strong>${formatCOP(sub)}</strong></div>
             </div>
-            <div class="cart-item-controls">
+            <div class="cart-item-controls" style="flex-wrap:wrap;">
               <div style="display:flex; flex-direction:column; align-items:center;">
                 <small class="muted" style="font-size:0.68rem;">Unid.</small>
                 <input type="number" class="cart-qty-input" step="1" min="1" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Unidades" />
@@ -2065,19 +2290,30 @@ function renderPosCart() {
                 <small class="muted" style="font-size:0.68rem;">Peso (kg)</small>
                 <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.kg || ''}" placeholder="0.00" onchange="updateCartItemKg(${idx}, this.value)" title="Peso en kilos" />
               </div>
+              <div style="display:flex; flex-direction:column; align-items:center;">
+                <small class="muted" style="font-size:0.68rem;">$/kg</small>
+                <input type="number" class="cart-qty-input" style="width:74px;" step="100" min="0" value="${item.price}" onchange="updateCartItemPrice(${idx}, this.value)" title="Precio por kilo" />
+              </div>
               <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeCartItem(${idx})">✕</button>
             </div>
           </div>
         `;
       }
       return `
-        <div class="cart-item">
-          <div style="flex:1;">
+        <div class="cart-item" style="flex-wrap:wrap;">
+          <div style="flex:1 1 160px;">
             <strong>${escapeHtml(item.name)}</strong>
             <div class="muted">${formatCOP(item.price)} x ${item.qty} ${item.unit} = <strong>${formatCOP(sub)}</strong></div>
           </div>
           <div class="cart-item-controls">
-            <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Cantidad" />
+            <div style="display:flex; flex-direction:column; align-items:center;">
+              <small class="muted" style="font-size:0.68rem;">Cant.</small>
+              <input type="number" class="cart-qty-input" step="0.01" min="0.01" value="${item.qty}" onchange="updateCartItemQty(${idx}, this.value)" title="Cantidad" />
+            </div>
+            <div style="display:flex; flex-direction:column; align-items:center;">
+              <small class="muted" style="font-size:0.68rem;">Precio $</small>
+              <input type="number" class="cart-qty-input" style="width:74px;" step="100" min="0" value="${item.price}" onchange="updateCartItemPrice(${idx}, this.value)" title="Precio unitario" />
+            </div>
             <button type="button" class="btn btn-danger-soft btn-sm" onclick="removeCartItem(${idx})">✕</button>
           </div>
         </div>
@@ -2141,7 +2377,7 @@ function renderBodegaView() {
   const purchList = Object.values(state.purchases).reverse().slice(0, 15);
   $('purchases-history-list').innerHTML = purchList.length
     ? `<table>
-        <thead><tr><th>Fecha</th><th>Proveedor</th><th>Producto</th><th>Cantidad</th><th>Total</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Proveedor</th><th>Producto</th><th>Cantidad</th><th>Total</th><th>Acción</th></tr></thead>
         <tbody>
           ${purchList
             .map(
@@ -2152,6 +2388,7 @@ function renderBodegaView() {
                 <td>${escapeHtml(pu.productName)}</td>
                 <td>${pu.isWeighted ? `${pu.qty} (${pu.kg} kg)` : pu.qty}</td>
                 <td><strong>${formatCOP(pu.totalCost)}</strong></td>
+                <td><button type="button" class="btn btn-danger-soft btn-sm" onclick="deletePurchaseById('${pu.id}')">✕</button></td>
               </tr>
             `
             )
@@ -2413,7 +2650,7 @@ function renderBalanceView() {
   const visibleExpenses = [...m.expFiltered].reverse();
   $('expenses-list').innerHTML = visibleExpenses.length
     ? `<table>
-        <thead><tr><th>Fecha</th><th>Responsable</th><th>Categoría</th><th>Detalle</th><th>Monto</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Responsable</th><th>Categoría</th><th>Detalle</th><th>Monto</th><th>Acción</th></tr></thead>
         <tbody>
           ${visibleExpenses
             .map(
@@ -2424,6 +2661,7 @@ function renderBalanceView() {
                 <td>${escapeHtml(ex.category)}</td>
                 <td>${escapeHtml(ex.desc)}</td>
                 <td><strong>${formatCOP(ex.amount)}</strong></td>
+                <td><button type="button" class="btn btn-danger-soft btn-sm" onclick="deleteExpenseById('${ex.id}')">✕</button></td>
               </tr>
             `
             )
