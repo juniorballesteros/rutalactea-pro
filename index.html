@@ -242,6 +242,12 @@
         <div class="pos-layout">
           <div class="card">
             <div class="form-row">
+              <div class="form-group flex-1">
+                <label for="pos-zone-filter">📍 Pueblo / Zona</label>
+                <select id="pos-zone-filter" onchange="handlePosZoneFilterChange()">
+                  <option value="ALL">Todas las zonas</option>
+                </select>
+              </div>
               <div class="form-group flex-2">
                 <label for="pos-client-select">Cliente / Tienda</label>
                 <select id="pos-client-select" onchange="handlePosClientChange()">
@@ -376,9 +382,12 @@
         <div class="section-header">
           <div>
             <h3>Clientes y Cuentas por Cobrar</h3>
-            <p class="muted">Saldos pendientes, abonos, cobro por WhatsApp y tarifas</p>
+            <p class="muted">Desglose por pueblo o zona, saldos pendientes, abonos y tarifas</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" onclick="openQuickClientModal()">+ Nuevo Cliente</button>
+          <div class="btn-group">
+            <button type="button" class="btn btn-outline btn-sm" onclick="openManageZonesModal()">📍 Pueblos / Zonas</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="openQuickClientModal()">+ Nuevo Cliente</button>
+          </div>
         </div>
 
         <div class="kpi-grid mb-16">
@@ -390,10 +399,21 @@
         </div>
 
         <div class="card">
-          <div class="form-group">
-            <input type="text" id="clients-search-input" placeholder="🔍 Buscar cliente por nombre o zona..." oninput="renderClientsView()" />
+          <div class="form-row">
+            <div class="form-group flex-2">
+              <input type="text" id="clients-search-input" placeholder="🔍 Buscar cliente por nombre o pueblo..." oninput="renderClientsView()" />
+            </div>
+            <div class="form-group flex-1">
+              <select id="clients-zone-filter" onchange="setClientZoneFilter(this.value)">
+                <option value="ALL">📍 Todos los Pueblos / Zonas</option>
+              </select>
+            </div>
           </div>
-          <div id="clients-list" class="clients-grid mt-12"></div>
+
+          <!-- PESTAÑAS RÁPIDAS POR PUEBLO / ZONA -->
+          <div id="clients-zone-pills" class="btn-group mb-12" style="flex-wrap:wrap;"></div>
+
+          <div id="clients-list"></div>
         </div>
       </section>
 
@@ -702,6 +722,29 @@
     </div>
   </div>
 
+  <!-- MODAL GESTIONAR PUEBLOS / ZONAS -->
+  <div id="modal-zones" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width: 460px;">
+      <div class="modal-header">
+        <h4>📍 Pueblos, Zonas y Rutas Guardadas</h4>
+        <button type="button" class="btn-close" onclick="closeModal('modal-zones')">✕</button>
+      </div>
+      <form onsubmit="handleAddZoneFromModal(event)" class="mb-12">
+        <p class="muted mb-8">Agrega aquí los pueblos o zonas donde atiendes clientes (ej: <strong>Bogotá</strong>, <strong>Ubaté</strong>, <strong>Lenguazaque</strong>). Quedarán guardados automáticamente.</p>
+        <div class="form-row">
+          <div class="form-group flex-2">
+            <input type="text" id="new-zone-name-input" required placeholder="Nombre del pueblo o zona..." />
+          </div>
+          <div class="form-group flex-1">
+            <button type="submit" class="btn btn-primary btn-block">+ Agregar</button>
+          </div>
+        </div>
+      </form>
+      <div id="zones-manager-list" style="max-height: 260px; overflow-y: auto;"></div>
+    </div>
+  </div>
+
+  <!-- MODAL CLIENTE / TIENDA -->
   <div id="modal-client" class="modal-backdrop hidden">
     <div class="modal-box">
       <div class="modal-header">
@@ -716,8 +759,9 @@
         </div>
         <div class="form-row">
           <div class="form-group flex-1">
-            <label for="client-zone">Zona / Ruta / Barrio</label>
-            <input type="text" id="client-zone" placeholder="Ej: Centro / Norte" />
+            <label for="client-zone-select">Pueblo / Zona / Ruta</label>
+            <select id="client-zone-select" onchange="handleClientZoneSelectChange()"></select>
+            <input type="text" id="client-zone-new" class="hidden mt-8" placeholder="Escribe el nuevo pueblo o zona (Ej: Zipaquirá)" />
           </div>
           <div class="form-group flex-1">
             <label for="client-phone">WhatsApp (10 dígitos)</label>

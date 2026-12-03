@@ -50,6 +50,7 @@ const state = {
   products: {},
   drivers: {},
   clients: {},
+  zones: {},
   sales: {},
   purchases: {},
   dispatches: {},
@@ -57,6 +58,7 @@ const state = {
   expenses: {},
   abonos: {},
   supportTickets: {},
+  selectedClientZoneFilter: 'ALL',
   cart: [],
   lastReceiptText: '',
   lastReceiptPhone: '',
@@ -73,6 +75,55 @@ const $ = (id) => document.getElementById(id);
 
 function emailToKey(email) {
   return String(email || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '_');
+}
+
+function normalizeZoneKey(zoneName) {
+  return String(zoneName || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+
+function getAllKnownZones() {
+  const map = new Map();
+  // Zonas base sugeridas iniciales
+  ['Bogotá', 'Ubaté'].forEach((baseName) => {
+    map.set(normalizeZoneKey(baseName), baseName);
+  });
+  // Zonas guardadas explícitamente en Firebase / local
+  Object.values(state.zones || {}).forEach((z) => {
+    const clean = String(z?.name || z || '').trim();
+    if (!clean) return;
+    map.set(normalizeZoneKey(clean), clean);
+  });
+  // Zonas ya existentes en clientes registrados
+  Object.values(state.clients || {}).forEach((c) => {
+    const clean = String(c?.zone || '').trim();
+    if (!clean) return;
+    const key = normalizeZoneKey(clean);
+    if (!map.has(key)) map.set(key, clean);
+  });
+  return Array.from(map.entries())
+    .map(([key, name]) => ({ key, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+}
+
+async function ensureZoneSaved(zoneName) {
+  const clean = String(zoneName || '').trim();
+  if (!clean) return '';
+  const key = normalizeZoneKey(clean);
+  if (!key) return clean;
+  const existing = state.zones?.[key];
+  const canonicalName = existing?.name || clean;
+  if (!existing) {
+    state.zones = state.zones || {};
+    state.zones[key] = { id: key, name: canonicalName };
+    await dbSetPath(`zones/${key}`, state.zones[key]);
+  }
+  return canonicalName;
 }
 
 function todayISO() {
@@ -163,6 +214,7 @@ function saveLocalCache() {
       products: state.products,
       drivers: state.drivers,
       clients: state.clients,
+      zones: state.zones,
       sales: state.sales,
       purchases: state.purchases,
       dispatches: state.dispatches,
@@ -187,6 +239,7 @@ function loadLocalCache() {
     state.products = data.products || {};
     state.drivers = data.drivers || {};
     state.clients = data.clients || {};
+    state.zones = data.zones || {};
     state.sales = data.sales || {};
     state.purchases = data.purchases || {};
     state.dispatches = data.dispatches || {};
@@ -237,6 +290,7 @@ function attachWorkspaceListeners() {
     state.products = data.products || {};
     state.drivers = data.drivers || {};
     state.clients = data.clients || {};
+    state.zones = data.zones || {};
     state.sales = data.sales || {};
     state.purchases = data.purchases || {};
     state.dispatches = data.dispatches || {};
@@ -1006,6 +1060,11 @@ function getCartItemCostTotal(item) {
     : Number(item.qty || 0) * Number(item.cost || 0);
 }
 
+window.handlePosZoneFilterChange = () => {
+  renderPosView();
+  handlePosClientChange();
+};
+
 window.handlePosClientChange = () => {
   const clientId = $('pos-client-select').value;
   const client = clientId ? state.clients[clientId] : null;
@@ -1182,6 +1241,7 @@ window.completePosSale = async () => {
     driverRole: state.user.role,
     clientId: client ? client.id : '',
     clientName: client ? client.name : 'Cliente Mostrador',
+    clientZone: client ? (client.zone || '') : '',
     items: state.cart.map((i) => ({ ...i })),
     total,
     totalCost,
@@ -1296,7 +1356,8 @@ window.openReturnModal = () => {
   $('ret-client').innerHTML =
     '<option value="">Cliente Mostrador</option>' +
     Object.values(state.clients)
-      .map((c) => `<option value="${c.id}">${escapeHtml(c.name)}</option>`)
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+      .map((c) => `<option value="${c.id}">${escapeHtml(c.name)}${c.zone ? ` (${escapeHtml(c.zone)})` : ''}</option>`)
       .join('');
   $('ret-product').innerHTML = prods
     .map((p) => `<option value="${p.id}">${escapeHtml(p.name)} (${isWeightedProduct(p) ? `${p.unit} + kg` : p.unit})</option>`)
@@ -1404,14 +1465,118 @@ window.saveReturn = async (e) => {
 };
 
 // ============================================================================
-// 10. CLIENTES, TARIFAS ESPECIALES, ABONOS Y COBRO WHATSAPP
+// 10. CLIENTES, PUEBLOS/ZONAS AUTOGUARDADAS, TARIFAS ESPECIALES Y ABONOS
 // ============================================================================
+function populateClientZoneSelect(selectedZoneName = '') {
+  const sel = $('client-zone-select');
+  const newInp = $('client-zone-new');
+  if (!sel) return;
+
+  const zones = getAllKnownZones();
+  const targetKey = normalizeZoneKey(selectedZoneName);
+
+  sel.innerHTML =
+    '<option value="">-- Seleccionar Pueblo / Zona --</option>' +
+    zones
+      .map((z) => `<option value="${escapeHtml(z.name)}" ${z.key === targetKey ? 'selected' : ''}>📍 ${escapeHtml(z.name)}</option>`)
+      .join('') +
+    '<option value="__NEW__">➕ Agregar nuevo pueblo / zona...</option>';
+
+  if (selectedZoneName && !zones.some((z) => z.key === targetKey)) {
+    sel.value = '__NEW__';
+    if (newInp) {
+      newInp.value = selectedZoneName;
+      newInp.classList.remove('hidden');
+    }
+  } else if (newInp) {
+    newInp.value = '';
+    newInp.classList.add('hidden');
+  }
+}
+
+window.handleClientZoneSelectChange = () => {
+  const sel = $('client-zone-select');
+  const newInp = $('client-zone-new');
+  if (!sel || !newInp) return;
+  const isNew = sel.value === '__NEW__';
+  newInp.classList.toggle('hidden', !isNew);
+  newInp.required = isNew;
+  if (isNew) {
+    newInp.focus();
+  } else {
+    newInp.value = '';
+  }
+};
+
+window.openManageZonesModal = () => {
+  if ($('new-zone-name-input')) $('new-zone-name-input').value = '';
+  renderZonesManagerList();
+  openModal('modal-zones');
+};
+
+function renderZonesManagerList() {
+  const listEl = $('zones-manager-list');
+  if (!listEl) return;
+  const zones = getAllKnownZones();
+  const allClients = Object.values(state.clients);
+
+  listEl.innerHTML = zones.length
+    ? zones
+        .map((z) => {
+          const count = allClients.filter((c) => normalizeZoneKey(c.zone) === z.key).length;
+          return `
+            <div class="sale-row" style="padding:8px 0;">
+              <div>
+                <strong>📍 ${escapeHtml(z.name)}</strong>
+                <div class="muted" style="font-size:0.8rem;">${count} ${count === 1 ? 'cliente registrado' : 'clientes registrados'}</div>
+              </div>
+              <div class="btn-group">
+                <button type="button" class="btn btn-outline btn-sm" onclick="closeModal('modal-zones'); setClientZoneFilter('${z.key}')">Ver clientes</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('')
+    : '<p class="muted">Aún no hay pueblos o zonas registradas.</p>';
+}
+
+window.handleAddZoneFromModal = async (e) => {
+  e.preventDefault();
+  const inp = $('new-zone-name-input');
+  const rawName = (inp?.value || '').trim();
+  if (!rawName) return;
+  const savedName = await ensureZoneSaved(rawName);
+  inp.value = '';
+  renderZonesManagerList();
+  renderAll();
+  showToast(`Pueblo / Zona "${savedName}" guardado`);
+};
+
+window.setClientZoneFilter = (zoneKey) => {
+  state.selectedClientZoneFilter = zoneKey || 'ALL';
+  renderClientsView();
+};
+
 window.openQuickClientModal = (clientId = null) => {
   const client = clientId ? state.clients[clientId] : null;
   $('modal-client-title').textContent = client ? 'Editar Cliente' : 'Nuevo Cliente / Tienda';
   $('client-id').value = client ? client.id : '';
   $('client-name').value = client ? client.name : '';
-  $('client-zone').value = client ? (client.zone || '') : '';
+
+  // Preseleccionar zona si viene de un filtro activo en POS o Clientes
+  let defaultZone = client ? (client.zone || '') : '';
+  if (!client) {
+    const activeView = getActiveViewName();
+    const posZoneKey = $('pos-zone-filter')?.value || 'ALL';
+    const cliZoneKey = state.selectedClientZoneFilter || 'ALL';
+    const activeKey = activeView === 'pos' ? posZoneKey : cliZoneKey;
+    if (activeKey && activeKey !== 'ALL' && activeKey !== 'SIN_ZONA') {
+      const found = getAllKnownZones().find((z) => z.key === activeKey);
+      if (found) defaultZone = found.name;
+    }
+  }
+  populateClientZoneSelect(defaultZone);
+
   $('client-phone').value = client ? (client.phone || '') : '';
 
   const prods = Object.values(state.products);
@@ -1437,6 +1602,11 @@ window.saveClient = async (e) => {
   e.preventDefault();
   const id = $('client-id').value || genId('cli');
   const existing = state.clients[id];
+
+  const zoneSel = $('client-zone-select')?.value || '';
+  const rawZone = zoneSel === '__NEW__' ? ($('client-zone-new')?.value || '') : zoneSel;
+  const resolvedZone = rawZone.trim() ? await ensureZoneSaved(rawZone.trim()) : '';
+
   const customPrices = {};
   document.querySelectorAll('.client-custom-price-input').forEach((inp) => {
     const val = Number(inp.value);
@@ -1446,7 +1616,7 @@ window.saveClient = async (e) => {
   const client = {
     id,
     name: $('client-name').value.trim(),
-    zone: $('client-zone').value.trim(),
+    zone: resolvedZone,
     phone: $('client-phone').value.trim().replace(/\D/g, ''),
     debt: existing ? Number(existing.debt || 0) : 0,
     customPrices
@@ -1456,7 +1626,7 @@ window.saveClient = async (e) => {
   await dbSetPath(`clients/${id}`, client);
   closeModal('modal-client');
   renderAll();
-  showToast('Cliente guardado');
+  showToast(resolvedZone ? `Cliente guardado en ${resolvedZone}` : 'Cliente guardado');
 };
 
 window.openAbonoModal = (clientId) => {
@@ -1576,7 +1746,7 @@ function buildReceiptText(sale) {
     state.companyName.toUpperCase(),
     `Fecha: ${sale.date}  Hora: ${sale.time}`,
     `Atendido por: ${sale.driverName}`,
-    `Cliente: ${sale.clientName}`,
+    `Cliente: ${sale.clientName}${sale.clientZone ? ` (${sale.clientZone})` : ''}`,
     line,
     itemsText,
     line,
@@ -2164,6 +2334,7 @@ function renderHoyView() {
               <div style="flex:1;">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                   <strong>${escapeHtml(s.clientName)}</strong>
+                  ${s.clientZone ? `<span class="badge badge-amber">📍 ${escapeHtml(s.clientZone)}</span>` : ''}
                   <span class="badge ${badgeClass}">${s.method.toUpperCase()}</span>
                 </div>
                 <div class="muted">${s.time} · Vendedor: ${escapeHtml(s.driverName)}</div>
@@ -2228,10 +2399,34 @@ function renderHoyView() {
 }
 
 function renderPosView() {
+  const zones = getAllKnownZones();
+  const allClients = Object.values(state.clients).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  const zoneFilterEl = $('pos-zone-filter');
+  const prevZoneFilter = zoneFilterEl ? zoneFilterEl.value || 'ALL' : 'ALL';
+
+  if (zoneFilterEl) {
+    zoneFilterEl.innerHTML =
+      `<option value="ALL">Todas las zonas (${allClients.length})</option>` +
+      zones
+        .map((z) => {
+          const count = allClients.filter((c) => normalizeZoneKey(c.zone) === z.key).length;
+          return `<option value="${z.key}" ${z.key === prevZoneFilter ? 'selected' : ''}>📍 ${escapeHtml(z.name)} (${count})</option>`;
+        })
+        .join('') +
+      '<option value="SIN_ZONA" ' + (prevZoneFilter === 'SIN_ZONA' ? 'selected' : '') + '>Sin zona asignada</option>';
+  }
+
+  const activeZoneKey = zoneFilterEl ? zoneFilterEl.value : 'ALL';
+  const filteredClients = allClients.filter((c) => {
+    if (activeZoneKey === 'ALL') return true;
+    if (activeZoneKey === 'SIN_ZONA') return !String(c.zone || '').trim();
+    return normalizeZoneKey(c.zone) === activeZoneKey;
+  });
+
   const currentClient = $('pos-client-select').value;
   $('pos-client-select').innerHTML =
     '<option value="">Cliente Mostrador / Contado</option>' +
-    Object.values(state.clients)
+    filteredClients
       .map((c) => `<option value="${c.id}" ${c.id === currentClient ? 'selected' : ''}>${escapeHtml(c.name)} ${c.zone ? `(${escapeHtml(c.zone)})` : ''}</option>`)
       .join('');
 
@@ -2242,7 +2437,7 @@ function renderPosView() {
           const isWeighted = isWeightedProduct(p);
           const avail = getAvailableStockForCurrentUser(p.id);
           const availKg = isWeighted ? getAvailableKgForCurrentUser(p.id) : 0;
-          const price = getEffectiveUnitPrice(p.id, currentClient);
+          const price = getEffectiveUnitPrice(p.id, $('pos-client-select').value);
           const outClass = (avail <= 0 || (isWeighted && availKg <= 0)) ? 'out-of-stock' : '';
           const priceLabel = isWeighted ? `${formatCOP(price)} / kg` : `${formatCOP(price)} / ${p.unit}`;
           const stockLabel = isWeighted
@@ -2468,40 +2663,118 @@ function renderRutasView() {
     : '<p class="muted">Sin despachos registrados.</p>';
 }
 
+function renderClientCardHtml(c) {
+  const hasDebt = Number(c.debt || 0) > 0;
+  return `
+    <div class="client-card">
+      <div class="card-header">
+        <strong>${escapeHtml(c.name)}</strong>
+        <span class="badge ${hasDebt ? 'badge-red' : 'badge-green'}">${hasDebt ? `Debe: ${formatCOP(c.debt)}` : 'Al día'}</span>
+      </div>
+      <p class="muted">📍 Pueblo / Zona: <strong>${escapeHtml(c.zone || 'Sin zona')}</strong> · 📞 ${escapeHtml(c.phone || 'Sin tel.')}</p>
+      <div class="btn-group mt-12">
+        ${hasDebt ? `<button type="button" class="btn btn-primary btn-sm" onclick="openAbonoModal('${c.id}')">💵 Abonar</button>` : ''}
+        ${hasDebt ? `<button type="button" class="btn btn-whatsapp btn-sm" onclick="sendDebtWhatsApp('${c.id}')">📲 Cobrar</button>` : ''}
+        <button type="button" class="btn btn-outline btn-sm" onclick="openQuickClientModal('${c.id}')">✏️ Editar</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderClientsView() {
   const query = ($('clients-search-input')?.value || '').trim().toLowerCase();
-  const allClients = Object.values(state.clients);
+  const allClients = Object.values(state.clients).sort((a, b) => a.name.localeCompare(b.name, 'es'));
   const totalDebt = allClients.reduce((a, c) => a + Number(c.debt || 0), 0);
   const debtorsCount = allClients.filter((c) => Number(c.debt || 0) > 0).length;
 
   $('clients-total-debt').textContent = formatCOP(totalDebt);
   $('clients-debtors-count').textContent = `${debtorsCount} clientes con saldo`;
 
-  const filtered = allClients.filter(
-    (c) => c.name.toLowerCase().includes(query) || (c.zone || '').toLowerCase().includes(query)
-  );
+  const zones = getAllKnownZones();
+  const activeFilter = state.selectedClientZoneFilter || 'ALL';
 
-  $('clients-list').innerHTML = filtered.length
-    ? filtered
-        .map((c) => {
-          const hasDebt = Number(c.debt || 0) > 0;
-          return `
-            <div class="client-card">
-              <div class="card-header">
-                <strong>${escapeHtml(c.name)}</strong>
-                <span class="badge ${hasDebt ? 'badge-red' : 'badge-green'}">${hasDebt ? `Debe: ${formatCOP(c.debt)}` : 'Al día'}</span>
-              </div>
-              <p class="muted">📍 Zona: ${escapeHtml(c.zone || 'General')} · 📞 ${escapeHtml(c.phone || 'Sin tel.')}</p>
-              <div class="btn-group mt-12">
-                ${hasDebt ? `<button type="button" class="btn btn-primary btn-sm" onclick="openAbonoModal('${c.id}')">💵 Abonar</button>` : ''}
-                ${hasDebt ? `<button type="button" class="btn btn-whatsapp btn-sm" onclick="sendDebtWhatsApp('${c.id}')">📲 Cobrar</button>` : ''}
-                <button type="button" class="btn btn-outline btn-sm" onclick="openQuickClientModal('${c.id}')">✏️ Editar</button>
-              </div>
-            </div>
-          `;
+  const zoneFilterSelect = $('clients-zone-filter');
+  if (zoneFilterSelect) {
+    zoneFilterSelect.innerHTML =
+      `<option value="ALL">📍 Todos los Pueblos / Zonas (${allClients.length})</option>` +
+      zones
+        .map((z) => {
+          const cnt = allClients.filter((c) => normalizeZoneKey(c.zone) === z.key).length;
+          return `<option value="${z.key}" ${activeFilter === z.key ? 'selected' : ''}>📍 ${escapeHtml(z.name)} (${cnt})</option>`;
         })
-        .join('')
-    : '<p class="muted">No se encontraron clientes.</p>';
+        .join('') +
+      `<option value="SIN_ZONA" ${activeFilter === 'SIN_ZONA' ? 'selected' : ''}>Sin zona asignada</option>`;
+  }
+
+  const pillsEl = $('clients-zone-pills');
+  if (pillsEl) {
+    const sinZonaCount = allClients.filter((c) => !String(c.zone || '').trim()).length;
+    pillsEl.innerHTML =
+      `<button type="button" class="btn ${activeFilter === 'ALL' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="setClientZoneFilter('ALL')">Todos (${allClients.length})</button>` +
+      zones
+        .map((z) => {
+          const cnt = allClients.filter((c) => normalizeZoneKey(c.zone) === z.key).length;
+          const isAct = activeFilter === z.key;
+          return `<button type="button" class="btn ${isAct ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="setClientZoneFilter('${z.key}')">📍 ${escapeHtml(z.name)} (${cnt})</button>`;
+        })
+        .join('') +
+      (sinZonaCount > 0
+        ? `<button type="button" class="btn ${activeFilter === 'SIN_ZONA' ? 'btn-primary' : 'btn-outline'} btn-sm" onclick="setClientZoneFilter('SIN_ZONA')">Sin zona (${sinZonaCount})</button>`
+        : '');
+  }
+
+  const filtered = allClients.filter((c) => {
+    const matchesText =
+      c.name.toLowerCase().includes(query) || (c.zone || '').toLowerCase().includes(query);
+    if (!matchesText) return false;
+    if (activeFilter === 'ALL') return true;
+    if (activeFilter === 'SIN_ZONA') return !String(c.zone || '').trim();
+    return normalizeZoneKey(c.zone) === activeFilter;
+  });
+
+  if (!filtered.length) {
+    $('clients-list').innerHTML = '<p class="muted">No se encontraron clientes en esta zona o búsqueda.</p>';
+    return;
+  }
+
+  // Si se elige una zona específica, mostramos directamente los clientes de esa zona;
+  // si está en "Todos", desglosamos agrupados por cada Pueblo / Zona
+  if (activeFilter !== 'ALL') {
+    $('clients-list').innerHTML = `<div class="clients-grid">${filtered.map(renderClientCardHtml).join('')}</div>`;
+    return;
+  }
+
+  const groups = new Map();
+  filtered.forEach((c) => {
+    const zName = String(c.zone || '').trim() || 'Sin pueblo / zona asignada';
+    const zKey = normalizeZoneKey(zName) || 'sin_zona';
+    if (!groups.has(zKey)) {
+      groups.set(zKey, { name: zName, clients: [], debtSum: 0 });
+    }
+    const g = groups.get(zKey);
+    g.clients.push(c);
+    g.debtSum += Number(c.debt || 0);
+  });
+
+  const sortedGroups = Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  $('clients-list').innerHTML = sortedGroups
+    .map(
+      (g) => `
+      <div class="mb-16" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px; background: #f8fafc;">
+        <div class="card-header mb-12" style="border-bottom: 1px solid #e2e8f0; padding-bottom: 8px;">
+          <div>
+            <strong style="font-size: 1.02rem;">📍 ${escapeHtml(g.name)}</strong>
+            <span class="badge badge-green" style="margin-left: 6px;">${g.clients.length} ${g.clients.length === 1 ? 'cliente' : 'clientes'}</span>
+          </div>
+          <span class="badge ${g.debtSum > 0 ? 'badge-amber' : 'badge-green'}">Cartera zona: ${formatCOP(g.debtSum)}</span>
+        </div>
+        <div class="clients-grid">
+          ${g.clients.map(renderClientCardHtml).join('')}
+        </div>
+      </div>
+    `
+    )
+    .join('');
 }
 
 function renderBalanceView() {
