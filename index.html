@@ -2,932 +2,860 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>RutaLáctea Pro — Distribuidora de Quesos y Lácteos</title>
-
-  <!-- PWA & Android -->
-  <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#157347" />
-  <meta name="mobile-web-app-capable" content="yes" />
-
-  <!-- PWA & iOS / iPhone -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f766e" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="RutaLáctea" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%23157347'/%3E%3Cpath d='M120 310 L260 150 L392 260 L392 350 L120 350 Z' fill='%23ffc107'/%3E%3Ccircle cx='220' cy='290' r='22' fill='%23157347'/%3E%3Ccircle cx='300' cy='275' r='16' fill='%23157347'/%3E%3Ccircle cx='340' cy='315' r='18' fill='%23157347'/%3E%3C/svg%3E" />
-
-  <link rel="stylesheet" href="./styles.css" />
+  <title>RutaLáctea Pro — Distribución y POS</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- PANTALLA DE ACCESO / REGISTRO -->
-  <div id="auth-screen" class="auth-screen">
+  <!-- PANTALLA DE AUTENTICACIÓN -->
+  <section id="auth-screen" class="auth-screen">
     <div class="auth-card">
       <div class="auth-brand">
-        <div class="brand-logo">🧀</div>
+        <div class="brand-badge">🥛</div>
         <h1>RutaLáctea Pro</h1>
-        <p>Control total de bodega, rutas de conductores, ventas POS y cartera</p>
-      </div>
-
-      <div id="firebase-warning-banner" class="alert alert-warning hidden">
-        <strong>Modo Prueba Local:</strong> Aún no has pegado tus credenciales en <code>firebase-config.js</code>. Puedes probar la app aquí, pero para sincronizar entre teléfonos configura tu proyecto de Firebase.
+        <p>Control de rutas, bodega, cartera y POS térmico</p>
       </div>
 
       <div class="auth-tabs">
-        <button type="button" id="tab-login-btn" class="auth-tab active" onclick="switchAuthTab('login')">Iniciar Sesión</button>
-        <button type="button" id="tab-register-btn" class="auth-tab" onclick="switchAuthTab('register')">Crear Cuenta</button>
+        <button type="button" class="auth-tab active" data-auth-tab="login">Iniciar Sesión</button>
+        <button type="button" class="auth-tab" data-auth-tab="register">Crear Cuenta</button>
       </div>
 
       <!-- FORMULARIO LOGIN -->
-      <form id="login-form" onsubmit="handleLogin(event)">
-        <div class="form-group">
+      <form id="login-form" class="auth-form">
+        <div class="field">
           <label for="login-email">Correo electrónico</label>
           <input type="email" id="login-email" required placeholder="ejemplo@correo.com" autocomplete="email" />
         </div>
-        <div class="form-group">
+        <div class="field">
           <label for="login-password">Contraseña</label>
           <input type="password" id="login-password" required placeholder="••••••••" autocomplete="current-password" />
         </div>
-        <button type="submit" class="btn btn-primary btn-block btn-lg">Entrar al Sistema</button>
-        <div style="text-align:center; margin-top:10px;">
-          <button type="button" class="btn btn-outline btn-sm" onclick="handleForgotPassword()">🔑 ¿Olvidaste tu contraseña? Restablecer por correo</button>
-        </div>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-login">Entrar al sistema</button>
       </form>
 
       <!-- FORMULARIO REGISTRO -->
-      <form id="register-form" class="hidden" onsubmit="handleRegister(event)">
-        <div class="form-group">
-          <label for="reg-role">Tipo de usuario</label>
-          <select id="reg-role" onchange="toggleRegisterRoleFields()">
-            <option value="owner">Dueño / Administrador de Distribuidora</option>
-            <option value="driver">Conductor / Vendedor de Ruta</option>
+      <form id="register-form" class="auth-form hidden">
+        <div class="field">
+          <label for="reg-role">Tipo de cuenta</label>
+          <select id="reg-role" required>
+            <option value="owner">🏢 Dueño / Administrador (Empresa nueva)</option>
+            <option value="driver">🚚 Conductor de Ruta (Unirse a empresa)</option>
           </select>
         </div>
 
-        <div class="form-group">
-          <label for="reg-name">Tu nombre completo</label>
-          <input type="text" id="reg-name" required placeholder="Ej: Carlos Méndez" />
+        <div class="field">
+          <label for="reg-name">Nombre completo</label>
+          <input type="text" id="reg-name" required placeholder="Ej: Carlos Gómez" />
         </div>
 
-        <div class="form-group" id="reg-company-group">
-          <label for="reg-company">Nombre de tu Distribuidora</label>
-          <input type="text" id="reg-company" placeholder="Ej: Distribuidora Lácteos del Valle" />
+        <div class="field" id="group-company-name">
+          <label for="reg-company">Nombre de la distribuidora</label>
+          <input type="text" id="reg-company" placeholder="Ej: Lácteos La Sabana" />
         </div>
 
-        <div class="form-group" id="reg-owner-phone-group">
-          <label for="reg-owner-phone">WhatsApp del Dueño (para recibir cierres diarios)</label>
-          <input type="tel" id="reg-owner-phone" placeholder="Ej: 3101234567" />
+        <div class="field hidden" id="group-owner-email">
+          <label for="reg-owner-email">Correo del Dueño / Administrador</label>
+          <input type="email" id="reg-owner-email" placeholder="Correo con el que se registró el dueño" />
+          <small class="hint">Tu cuenta quedará vinculada directamente a esta empresa.</small>
         </div>
 
-        <div class="form-group hidden" id="reg-owner-email-group">
-          <label for="reg-owner-email">Correo del Dueño (para vincular tu ruta)</label>
-          <input type="email" id="reg-owner-email" placeholder="correo-del-dueno@empresa.com" />
+        <div class="field">
+          <label for="reg-phone">Teléfono / WhatsApp</label>
+          <input type="tel" id="reg-phone" placeholder="300 000 0000" />
         </div>
 
-        <div class="form-group">
+        <div class="field">
           <label for="reg-email">Tu correo electrónico</label>
-          <input type="email" id="reg-email" required placeholder="usuario@correo.com" autocomplete="email" />
+          <input type="email" id="reg-email" required placeholder="usuario@correo.com" />
         </div>
 
-        <div class="form-group">
+        <div class="field">
           <label for="reg-password">Contraseña (mínimo 6 caracteres)</label>
-          <input type="password" id="reg-password" required minlength="6" placeholder="Crea una contraseña segura" autocomplete="new-password" />
+          <input type="password" id="reg-password" required minlength="6" placeholder="••••••••" />
         </div>
 
-        <button type="submit" class="btn btn-primary btn-block btn-lg">Registrarme y Entrar</button>
+        <button type="submit" class="btn btn-primary btn-block" id="btn-register">Registrarme</button>
       </form>
 
-      <div class="auth-footer">
-        <button type="button" class="btn btn-outline btn-sm" onclick="openInstallHelpModal()">📲 Instalar en Android, iPhone (iOS) o PC</button>
-      </div>
+      <div id="auth-error" class="alert alert-danger hidden"></div>
     </div>
-  </div>
+  </section>
 
   <!-- APLICACIÓN PRINCIPAL -->
   <div id="app-shell" class="app-shell hidden">
     <!-- BARRA SUPERIOR -->
     <header class="topbar">
       <div class="topbar-left">
-        <span class="topbar-icon">🧀</span>
+        <span class="topbar-logo">🥛</span>
         <div>
-          <h2 id="header-company-name">RutaLáctea Pro</h2>
-          <small id="header-user-badge">Cargando...</small>
+          <strong id="header-company-name">RutaLáctea Pro</strong>
+          <div class="topbar-sub">
+            <span id="header-user-info">Usuario</span>
+            <span id="sync-badge" class="sync-badge online">🟢 En línea</span>
+          </div>
         </div>
       </div>
       <div class="topbar-actions">
-        <span id="sync-status-badge" class="sync-badge online" title="Estado de conexión">● En línea</span>
-        <button type="button" class="btn btn-light btn-sm" onclick="openSupportModal()">🛠️ Soporte <span id="support-pending-badge" class="badge badge-red hidden" style="margin-left:4px;">0</span></button>
-        <button type="button" id="btn-install-app" class="btn btn-light btn-sm" onclick="handleInstallClick()">📲 Instalar</button>
-        <button type="button" class="btn btn-danger-soft btn-sm" onclick="handleLogout()">Salir</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-sync-now" title="Sincronizar ahora">🔄</button>
+        <button type="button" class="btn btn-sm btn-ghost" id="btn-logout" title="Cerrar sesión">Salir</button>
       </div>
     </header>
 
-    <!-- BANNER DE NUEVA VERSIÓN DISPONIBLE -->
-    <div id="update-available-banner" class="alert alert-warning hidden" style="margin: 10px 14px 0;">
-      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; width:100%;">
-        <span><strong>🔄 Nueva versión disponible:</strong> Hay mejoras listas en el sistema.</span>
-        <button type="button" class="btn btn-primary btn-sm" onclick="applyAppUpdate()">Actualizar ahora</button>
-      </div>
+    <!-- BANNER DE ACTUALIZACIÓN PWA -->
+    <div id="update-banner" class="update-banner hidden">
+      <span>🚀 Hay una versión nueva de RutaLáctea Pro disponible.</span>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-reload-app">Actualizar</button>
     </div>
 
-    <!-- CONTENIDO PRINCIPAL -->
+    <!-- CONTENIDO DE VISTAS -->
     <main class="main-content">
-
-      <!-- VISTA 1: HOY / CONTABILIDAD DIARIA -->
-      <section id="view-hoy" class="view-section">
-        <div class="section-header">
+      <!-- ==================== 1. VISTA HOY ==================== -->
+      <section id="view-hoy" class="view active">
+        <div class="view-header">
           <div>
-            <h3 id="hoy-title">Resumen de Hoy</h3>
-            <p id="hoy-date-label" class="muted">Fecha actual</p>
+            <h2>Resumen de Hoy</h2>
+            <p class="muted" id="hoy-date-label">Fecha</p>
           </div>
-          <div class="btn-group" style="align-items:center;">
-            <input type="date" id="hoy-date-picker" onchange="renderHoyView()" style="width:auto; padding:7px 10px; font-size:0.86rem;" />
-            <button type="button" class="btn btn-outline btn-sm" onclick="resetHoyDateToToday()">Hoy</button>
-            <button type="button" id="btn-config-owner-phone" class="btn btn-outline btn-sm owner-only" onclick="openOwnerPhoneModal()">⚙️ WhatsApp Dueño</button>
-            <button type="button" class="btn btn-whatsapp btn-sm" onclick="sendDailyCloseWhatsApp()">📲 Cierre WhatsApp</button>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-open-expense">+ Gasto</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-open-preorder">+ Preventa</button>
           </div>
         </div>
 
         <div class="kpi-grid">
-          <div class="kpi-card kpi-green">
-            <span class="kpi-label">Ventas del Día</span>
-            <strong id="kpi-sales-total">$0</strong>
-            <small id="kpi-sales-count">0 facturas</small>
+          <div class="kpi-card">
+            <span class="kpi-label">Ventas Hoy</span>
+            <strong class="kpi-value" id="kpi-hoy-sales">$0</strong>
+            <small id="kpi-hoy-sales-count">0 facturas</small>
           </div>
-          <div class="kpi-card kpi-blue">
-            <span class="kpi-label">Efectivo Neto en Caja</span>
-            <strong id="kpi-cash-total">$0</strong>
-            <small id="kpi-cash-sub">Ef + Abonos - Gastos/Dev</small>
+          <div class="kpi-card">
+            <span class="kpi-label">Abonos Cartera</span>
+            <strong class="kpi-value text-success" id="kpi-hoy-payments">$0</strong>
+            <small id="kpi-hoy-payments-count">0 recibos</small>
           </div>
-          <div class="kpi-card kpi-purple">
-            <span class="kpi-label">Nequi / Transf.</span>
-            <strong id="kpi-nequi-total">$0</strong>
-            <small>Ventas + Abonos dig.</small>
+          <div class="kpi-card">
+            <span class="kpi-label">Fiado Hoy</span>
+            <strong class="kpi-value text-warning" id="kpi-hoy-credit">$0</strong>
+            <small>Suma a cartera</small>
           </div>
-          <div class="kpi-card kpi-amber">
-            <span class="kpi-label">Fiado del Día</span>
-            <strong id="kpi-credit-total">$0</strong>
-            <small>Por cobrar</small>
+          <div class="kpi-card">
+            <span class="kpi-label">Gastos + Devol. Efec.</span>
+            <strong class="kpi-value text-danger" id="kpi-hoy-expenses">$0</strong>
+            <small id="kpi-hoy-expenses-count">0 egresos</small>
           </div>
-          <div class="kpi-card kpi-red">
-            <span class="kpi-label">Gastos / Devol.</span>
-            <strong id="kpi-expenses-total">$0</strong>
-            <small id="kpi-returns-sub">Devol: $0</small>
-          </div>
-          <div class="kpi-card kpi-dark" id="kpi-profit-card">
-            <span class="kpi-label">Utilidad Neta Est.</span>
-            <strong id="kpi-profit-total">$0</strong>
-            <small>Margen menos gastos</small>
+          <div class="kpi-card kpi-highlight">
+            <span class="kpi-label">💵 Efectivo Neto a Entregar</span>
+            <strong class="kpi-value" id="kpi-hoy-net-cash">$0</strong>
+            <small>Contado + Abonos Efec. - Gastos - Devol.</small>
           </div>
         </div>
 
-        <!-- MONITOR DE CONDUCTORES EN VIVO (SOLO DUEÑO) -->
-        <div id="owner-drivers-live-panel" class="card mt-16">
+        <!-- RESUMEN POR CONDUCTOR (SOLO DUEÑO) -->
+        <div id="owner-drivers-today-card" class="card hidden">
           <div class="card-header">
-            <h4>🚚 Estado de Conductores en Ruta (Fecha Seleccionada)</h4>
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchView('rutas')">+ Despachar Carga</button>
+            <h3>🚚 Rendimiento y Efectivo por Conductor Hoy</h3>
           </div>
-          <div id="drivers-live-list" class="drivers-grid">
-            <p class="muted">Aún no hay conductores vinculados.</p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Conductor</th>
+                  <th>Visitas</th>
+                  <th>Ventas</th>
+                  <th>Abonos</th>
+                  <th>Gastos/Dev.</th>
+                  <th>Efectivo Neto</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-drivers-today"></tbody>
+            </table>
           </div>
         </div>
 
-        <!-- MI INVENTARIO EN RUTA (SOLO CONDUCTOR) -->
-        <div id="driver-my-stock-panel" class="card mt-16 hidden">
+        <!-- PREVENTAS PENDIENTES PARA HOY / PRÓXIMAS -->
+        <div class="card">
           <div class="card-header">
-            <h4>📦 Mi Inventario Cargado en Ruta</h4>
-            <button type="button" class="btn btn-primary btn-sm" onclick="switchView('pos')">Ir a Vender</button>
+            <h3>📋 Pedidos Anticipados (Preventa)</h3>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-hoy-new-preorder">+ Nuevo Pedido</button>
           </div>
-          <div id="driver-stock-list" class="table-responsive"></div>
+          <div id="hoy-preorders-list" class="stack-list"></div>
         </div>
 
-        <!-- CUADRE DIARIO DE MERCANCÍA (LO QUE SALIÓ VS LO VENDIDO) -->
-        <div class="card mt-16">
+        <!-- ÚLTIMOS MOVIMIENTOS DEL DÍA -->
+        <div class="card">
           <div class="card-header">
-            <h4 id="daily-goods-title">📦 Cuadre Diario de Mercancía (Salidas vs. Ventas)</h4>
+            <h3>🧾 Movimientos de Hoy</h3>
+            <button type="button" class="btn btn-sm btn-ghost" id="btn-share-day-wa">📲 Reporte WhatsApp</button>
           </div>
-          <div id="daily-goods-summary-table" class="table-responsive"></div>
-        </div>
-
-        <!-- DETALLE DE VENTAS DEL DÍA -->
-        <div class="card mt-16">
-          <div class="card-header">
-            <h4 id="today-sales-header">🧾 Detalle de Ventas del Día (Cliente, Qué y Cuánto)</h4>
-          </div>
-          <div id="today-sales-list" class="sales-list">
-            <p class="muted">No hay ventas registradas en esta fecha.</p>
-          </div>
-        </div>
-
-        <!-- ABONOS, GASTOS Y DEVOLUCIONES DEL DÍA -->
-        <div class="card mt-16">
-          <div class="card-header">
-            <h4>💵 Abonos, Gastos y Devoluciones del Día</h4>
-          </div>
-          <div id="today-other-movements-list">
-            <p class="muted">Sin abonos, gastos ni devoluciones en esta fecha.</p>
-          </div>
+          <div id="hoy-movements-list" class="stack-list"></div>
         </div>
       </section>
 
-      <!-- VISTA 2: POS / VENDER -->
-      <section id="view-pos" class="view-section hidden">
-        <div class="section-header">
+      <!-- ==================== 2. VISTA VENDER (POS) ==================== -->
+      <section id="view-vender" class="view hidden">
+        <div class="view-header">
           <div>
-            <h3>Punto de Venta (POS)</h3>
-            <p id="pos-stock-source-label" class="muted">Descuenta de: Bodega General</p>
+            <h2>Punto de Venta (POS)</h2>
+            <p class="muted" id="pos-stock-source-label">Descuenta de: Bodega Central</p>
           </div>
-          <button type="button" class="btn btn-outline btn-sm" onclick="openReturnModal()">↩️ Registrar Devolución</button>
+          <button type="button" class="btn btn-sm btn-outline" id="btn-pos-clear">Limpiar</button>
         </div>
 
         <div class="pos-layout">
-          <div class="card">
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label for="pos-zone-filter">📍 Pueblo / Zona</label>
-                <select id="pos-zone-filter" onchange="handlePosZoneFilterChange()">
-                  <option value="ALL">Todas las zonas</option>
-                </select>
-              </div>
-              <div class="form-group flex-2">
-                <label for="pos-client-select">Cliente / Tienda</label>
-                <select id="pos-client-select" onchange="handlePosClientChange()">
-                  <option value="">Cliente Mostrador / Contado</option>
-                </select>
-              </div>
-              <div class="form-group flex-1">
-                <label>&nbsp;</label>
-                <button type="button" class="btn btn-outline btn-block" onclick="openQuickClientModal()">+ Nuevo Cliente</button>
-              </div>
-            </div>
-
-            <div id="pos-client-debt-banner" class="alert alert-warning hidden"></div>
-
-            <h4 class="mt-12 mb-8">Selecciona Productos Disponibles</h4>
-            <div id="pos-products-grid" class="pos-products-grid"></div>
-          </div>
-
-          <div class="card pos-cart-card">
-            <div class="card-header">
-              <h4>🛒 Factura Actual</h4>
-              <button type="button" class="btn btn-danger-soft btn-sm" onclick="clearPosCart()">Vaciar</button>
-            </div>
-
-            <div id="pos-cart-items" class="pos-cart-items">
-              <p class="muted text-center py-16">Toca un producto para agregarlo a la venta.</p>
-            </div>
-
-            <div class="pos-totals-box">
-              <div class="total-line">
-                <span>Subtotal:</span>
-                <strong id="pos-subtotal">$0</strong>
-              </div>
-              <div class="form-row mt-8">
-                <div class="form-group flex-1">
-                  <label for="pos-payment-method">Método de Pago</label>
-                  <select id="pos-payment-method" onchange="handlePosPaymentMethodChange()">
-                    <option value="efectivo">💵 Efectivo</option>
-                    <option value="nequi">📱 Nequi / Transferencia</option>
-                    <option value="fiado">📝 Fiado (Crédito)</option>
+          <!-- COLUMNA IZQUIERDA: CLIENTE Y CATÁLOGO -->
+          <div class="pos-left">
+            <div class="card">
+              <div class="grid-2">
+                <div class="field">
+                  <label for="pos-town-filter">Pueblo / Zona</label>
+                  <select id="pos-town-filter">
+                    <option value="ALL">Todos los pueblos</option>
                   </select>
                 </div>
-                <div class="form-group flex-1" id="pos-cash-received-group">
-                  <label for="pos-cash-received">Recibido ($)</label>
-                  <input type="number" id="pos-cash-received" min="0" step="100" placeholder="0" oninput="updatePosChange()" />
+                <div class="field">
+                  <label for="pos-client-search">Buscar tienda / cliente</label>
+                  <input type="text" id="pos-client-search" placeholder="Nombre o negocio..." />
                 </div>
               </div>
-              <div class="total-line" id="pos-change-line">
-                <span>Cambio / Vueltas:</span>
-                <strong id="pos-change-amount">$0</strong>
+
+              <div class="field">
+                <label for="pos-client-select">Cliente seleccionado</label>
+                <select id="pos-client-select"></select>
               </div>
-              <div class="form-group mt-8">
-                <input type="text" id="pos-note" placeholder="Nota opcional (ej: Entregado en local 2)" />
+
+              <!-- PANEL ESTADO DE CLIENTE + CHECKLIST VISITA -->
+              <div id="pos-client-status-bar" class="client-status-bar hidden">
+                <div class="client-status-info">
+                  <div id="pos-client-debt-badge" class="badge">Deuda: $0</div>
+                  <div id="pos-client-limit-badge" class="badge">Cupo: $0</div>
+                  <div id="pos-client-visit-badge" class="badge">⏳ Pendiente</div>
+                </div>
+                <div class="client-status-actions">
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-pos-mark-novisit" title="Registrar que se visitó pero no compró">⏭️ No compró</button>
+                  <button type="button" class="btn btn-xs btn-outline" id="btn-pos-client-statement">📜 Extracto</button>
+                  <button type="button" class="btn btn-xs btn-success" id="btn-pos-quick-pay">💵 Abonar</button>
+                </div>
               </div>
-              <button type="button" class="btn btn-primary btn-block btn-lg mt-8" onclick="completePosSale()">✅ Finalizar Venta y Ver Tirilla</button>
+              <div id="pos-credit-warning" class="alert alert-danger hidden"></div>
+            </div>
+
+            <!-- CATÁLOGO DE PRODUCTOS -->
+            <div class="card">
+              <div class="card-header">
+                <h3>Productos disponibles</h3>
+                <input type="text" id="pos-prod-search" class="input-sm" placeholder="Filtrar producto..." />
+              </div>
+              <div id="pos-products-grid" class="products-grid"></div>
+            </div>
+          </div>
+
+          <!-- COLUMNA DERECHA: CARRITO Y COBRO -->
+          <div class="pos-right">
+            <div class="card cart-card">
+              <div class="card-header">
+                <h3>🛒 Ticket Actual</h3>
+                <span class="badge" id="cart-items-count">0 ítems</span>
+              </div>
+
+              <div id="cart-items-list" class="cart-list">
+                <p class="empty-msg">Toca un producto para agregarlo (soporta enteros y fracciones como 0.5 kg).</p>
+              </div>
+
+              <div class="cart-totals">
+                <div class="total-row">
+                  <span>Total Operación:</span>
+                  <strong id="cart-total-display">$0</strong>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="pos-op-type">Tipo de operación</label>
+                <select id="pos-op-type">
+                  <option value="cash">💵 Venta Contado (Efectivo)</option>
+                  <option value="transfer">📲 Venta Transferencia (Nequi/Daviplata)</option>
+                  <option value="credit">📝 Venta a Crédito (Fiado)</option>
+                  <option value="return">↩️ Devolución / Cambio de Mercancía</option>
+                  <option value="preorder">📋 Guardar como Pedido Anticipado (Preventa)</option>
+                </select>
+              </div>
+
+              <div id="pos-cash-box" class="grid-2">
+                <div class="field">
+                  <label for="pos-received">Efectivo recibido ($)</label>
+                  <input type="number" id="pos-received" min="0" step="100" placeholder="0" />
+                </div>
+                <div class="field">
+                  <label>Cambio / Devuelta</label>
+                  <div id="pos-change-display" class="change-box">$0</div>
+                </div>
+              </div>
+
+              <div id="pos-preorder-date-box" class="field hidden">
+                <label for="pos-delivery-date">Fecha programada de entrega</label>
+                <input type="date" id="pos-delivery-date" />
+              </div>
+
+              <div class="field">
+                <label for="pos-note">Observación (opcional)</label>
+                <input type="text" id="pos-note" placeholder="Ej: Entregar en la mañana..." />
+              </div>
+
+              <button type="button" class="btn btn-primary btn-block btn-lg" id="btn-confirm-sale">
+                ✅ Confirmar y Generar Tirilla
+              </button>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- VISTA 3: BODEGA Y COMPRAS (SOLO DUEÑO) -->
-      <section id="view-bodega" class="view-section hidden">
-        <div class="section-header">
+      <!-- ==================== 3. VISTA BODEGA ==================== -->
+      <section id="view-bodega" class="view hidden">
+        <div class="view-header">
           <div>
-            <h3>Bodega General y Compras</h3>
-            <p class="muted">Inventario central, costos de compra y precios base</p>
+            <h2>Bodega e Inventario</h2>
+            <p class="muted">Stock central, alertas de mínimo y consolidado de preventas</p>
           </div>
-          <div class="btn-group">
-            <button type="button" class="btn btn-outline btn-sm" onclick="openProductModal()">+ Nuevo Producto</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="openPurchaseModal()">📥 Registrar Compra</button>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline btn-sm" id="btn-filter-low-stock">⚠️ Ver Bajo Stock</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-new-product">+ Producto</button>
           </div>
         </div>
 
+        <!-- ALERTA DE STOCK MÍNIMO -->
+        <div id="bodega-low-stock-banner" class="alert alert-warning hidden"></div>
+
+        <!-- CONSOLIDADO AUTOMÁTICO DE PREVENTAS VS BODEGA -->
         <div class="card">
-          <h4>📦 Inventario Actual (Bodega + Rutas)</h4>
-          <div id="warehouse-products-table" class="table-responsive mt-12"></div>
+          <div class="card-header">
+            <h3>📊 Consolidado Preventas vs. Bodega</h3>
+            <span class="muted">Mercancía comprometida en pedidos pendientes</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>En Bodega</th>
+                  <th>Pedido Preventa</th>
+                  <th>Estado / Faltante</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-bodega-preorders"></tbody>
+            </table>
+          </div>
         </div>
 
-        <div class="card mt-16">
-          <h4>🧾 Últimas Compras a Proveedores</h4>
-          <div id="purchases-history-list" class="table-responsive mt-12"></div>
+        <!-- TABLA DE PRODUCTOS EN BODEGA -->
+        <div class="card">
+          <div class="card-header">
+            <h3>📦 Catálogo en Bodega</h3>
+            <input type="text" id="bodega-search" class="input-sm" placeholder="Buscar producto..." />
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Tipo</th>
+                  <th>Costo</th>
+                  <th>Precio Venta</th>
+                  <th>Stock Bodega</th>
+                  <th>Mínimo</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-bodega-products"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <!-- VISTA 4: RUTAS / DESPACHO A CONDUCTORES (SOLO DUEÑO) -->
-      <section id="view-rutas" class="view-section hidden">
-        <div class="section-header">
+      <!-- ==================== 4. VISTA RUTAS ==================== -->
+      <section id="view-rutas" class="view hidden">
+        <div class="view-header">
           <div>
-            <h3>Control de Rutas y Conductores</h3>
-            <p class="muted">Asigna carga desde bodega y liquida cada ruta al final del día</p>
+            <h2>Rutas y Despachos a Camión</h2>
+            <p class="muted">Carga de vehículos, preventas por zona y liquidación de sobrantes</p>
           </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-open-dispatch">+ Despachar Carga</button>
         </div>
 
+        <!-- RESUMEN DE INVENTARIO EN CAMIONES -->
+        <div id="rutas-drivers-cards" class="cards-grid"></div>
+
+        <!-- HISTORIAL DE DESPACHOS -->
         <div class="card">
-          <h4>🚚 Despachar Mercancía a Conductor</h4>
-          <form id="dispatch-form" onsubmit="handleDispatchToDriver(event)" class="mt-12">
-            <div class="form-row">
-              <div class="form-group flex-1">
-                <label for="dispatch-driver-select">Conductor</label>
-                <select id="dispatch-driver-select" required></select>
-              </div>
-              <div class="form-group flex-1">
-                <label for="dispatch-product-select">Producto en Bodega</label>
-                <select id="dispatch-product-select" required onchange="handleDispatchProductChange()"></select>
-              </div>
-              <div class="form-group flex-1">
-                <label id="dispatch-qty-label" for="dispatch-qty">Cantidad a cargar</label>
-                <input type="number" id="dispatch-qty" step="0.01" min="0.01" required placeholder="Ej: 25" />
-              </div>
-              <div class="form-group flex-1 hidden" id="dispatch-kg-group">
-                <label for="dispatch-kg">Peso total a cargar (kg)</label>
-                <input type="number" id="dispatch-kg" step="0.01" min="0.01" placeholder="Ej: 62.5" />
-              </div>
-            </div>
-            <button type="submit" class="btn btn-primary">Despachar a Ruta</button>
-          </form>
-        </div>
-
-        <div class="card mt-16">
-          <h4>📋 Inventario en Ruta y Liquidación por Conductor</h4>
-          <div id="routes-liquidation-list" class="drivers-grid mt-12"></div>
-        </div>
-
-        <div class="card mt-16">
-          <h4>🕒 Historial de Despachos Recientes</h4>
-          <div id="dispatch-history-list" class="table-responsive mt-12"></div>
+          <div class="card-header">
+            <h3>🚚 Historial de Cargas y Retornos</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Conductor</th>
+                  <th>Movimiento</th>
+                  <th>Detalle de Productos</th>
+                  <th>Nota</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-dispatches"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
-      <!-- VISTA 5: CLIENTES Y CARTERA -->
-      <section id="view-clientes" class="view-section hidden">
-        <div class="section-header">
+      <!-- ==================== 5. VISTA CLIENTES ==================== -->
+      <section id="view-clientes" class="view hidden">
+        <div class="view-header">
           <div>
-            <h3>Clientes y Cuentas por Cobrar</h3>
-            <p class="muted">Desglose por pueblo o zona, saldos pendientes, abonos y tarifas</p>
+            <h2>Clientes, Visitas y Cartera</h2>
+            <p class="muted">Control de cobertura por pueblo, extractos y abonos</p>
           </div>
-          <div class="btn-group">
-            <button type="button" class="btn btn-outline btn-sm" onclick="openManageZonesModal()">📍 Pueblos / Zonas</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="openQuickClientModal()">+ Nuevo Cliente</button>
-          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-new-client">+ Nuevo Cliente</button>
         </div>
 
-        <div class="kpi-grid mb-16">
-          <div class="kpi-card kpi-amber">
-            <span class="kpi-label">Cartera Total Por Cobrar</span>
-            <strong id="clients-total-debt">$0</strong>
-            <small id="clients-debtors-count">0 clientes con saldo</small>
-          </div>
-        </div>
-
+        <!-- FILTROS Y CHECKLIST DE VISITAS -->
         <div class="card">
-          <div class="form-row">
-            <div class="form-group flex-2">
-              <input type="text" id="clients-search-input" placeholder="🔍 Buscar cliente por nombre o pueblo..." oninput="renderClientsView()" />
+          <div class="grid-3">
+            <div class="field">
+              <label for="clients-town-filter">Filtrar por Pueblo / Zona</label>
+              <select id="clients-town-filter">
+                <option value="ALL">Todos los pueblos</option>
+              </select>
             </div>
-            <div class="form-group flex-1">
-              <select id="clients-zone-filter" onchange="setClientZoneFilter(this.value)">
-                <option value="ALL">📍 Todos los Pueblos / Zonas</option>
+            <div class="field">
+              <label for="clients-status-filter">Estado de Visita / Cartera</label>
+              <select id="clients-status-filter">
+                <option value="ALL">Todos</option>
+                <option value="PENDING">⏳ Pendientes por visitar hoy</option>
+                <option value="VISITED">✅ Atendidos hoy</option>
+                <option value="NOVISIT">⏭️ No compró / Cerrado hoy</option>
+                <option value="DEBT">💰 Con saldo pendiente</option>
+                <option value="OVERDUE">🚨 Cupo excedido o en mora</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="clients-search">Buscar cliente</label>
+              <input type="text" id="clients-search" placeholder="Nombre, negocio o dirección..." />
+            </div>
+          </div>
+
+          <div class="visit-summary-bar" id="clients-visit-summary"></div>
+        </div>
+
+        <!-- LISTA DE CLIENTES -->
+        <div id="clients-list-container" class="cards-grid"></div>
+      </section>
+
+      <!-- ==================== 6. VISTA BALANCE ==================== -->
+      <section id="view-balance" class="view hidden">
+        <div class="view-header">
+          <div>
+            <h2>Balance Contable y Reportes</h2>
+            <p class="muted">Rentabilidad, cartera, exportación a Excel y respaldos</p>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-success btn-sm" id="btn-export-excel">📥 Descargar Excel (.csv)</button>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-print-balance">🖨️ Imprimir Reporte</button>
+          </div>
+        </div>
+
+        <!-- FILTROS DE BALANCE -->
+        <div class="card">
+          <div class="grid-3">
+            <div class="field">
+              <label for="bal-from">Desde</label>
+              <input type="date" id="bal-from" />
+            </div>
+            <div class="field">
+              <label for="bal-to">Hasta</label>
+              <input type="date" id="bal-to" />
+            </div>
+            <div class="field">
+              <label for="bal-driver-filter">Conductor / Ruta</label>
+              <select id="bal-driver-filter">
+                <option value="ALL">Toda la empresa</option>
               </select>
             </div>
           </div>
-
-          <!-- PESTAÑAS RÁPIDAS POR PUEBLO / ZONA -->
-          <div id="clients-zone-pills" class="btn-group mb-12" style="flex-wrap:wrap;"></div>
-
-          <div id="clients-list"></div>
-        </div>
-      </section>
-
-      <!-- VISTA 6: GASTOS, CONTABILIDAD MENSUAL Y FLUJO DE CAJA -->
-      <section id="view-balance" class="view-section hidden">
-        <div class="section-header">
-          <div>
-            <h3 id="balance-view-title">Contabilidad Final y Balance Mensual</h3>
-            <p class="muted">Flujo real de plata, compras a proveedores, gastos y utilidad neta</p>
-          </div>
-          <div class="btn-group">
-            <button type="button" class="btn btn-primary btn-sm" onclick="openExpenseModal()">+ Registrar Gasto</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="window.print()">🖨️ Imprimir</button>
-            <button type="button" class="btn btn-whatsapp btn-sm" onclick="sendMonthlyBalanceWhatsApp()">📲 Reporte Balance WhatsApp</button>
-          </div>
         </div>
 
-        <!-- FILTROS DE MES, RANGO Y CONDUCTOR -->
-        <div class="card mb-16">
-          <div class="form-row">
-            <div class="form-group flex-1">
-              <label for="balance-month-picker">Mes rápido</label>
-              <input type="month" id="balance-month-picker" onchange="handleBalanceMonthChange()" />
-            </div>
-            <div class="form-group flex-1">
-              <label for="balance-start-date">Desde</label>
-              <input type="date" id="balance-start-date" onchange="renderBalanceView()" />
-            </div>
-            <div class="form-group flex-1">
-              <label for="balance-end-date">Hasta</label>
-              <input type="date" id="balance-end-date" onchange="renderBalanceView()" />
-            </div>
-            <div class="form-group flex-1" id="balance-driver-filter-group">
-              <label for="balance-driver-filter">Filtrar por Conductor</label>
-              <select id="balance-driver-filter" onchange="renderBalanceView()">
-                <option value="ALL">Todos (Empresa Completa)</option>
-              </select>
-            </div>
+        <!-- KPIS DE BALANCE -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Ventas Totales</span>
+            <strong class="kpi-value" id="bal-total-sales">$0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Costo Mercancía</span>
+            <strong class="kpi-value" id="bal-total-cost">$0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Utilidad Bruta</span>
+            <strong class="kpi-value text-success" id="bal-gross-profit">$0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Gastos + Devoluciones</span>
+            <strong class="kpi-value text-danger" id="bal-total-expenses">$0</strong>
+          </div>
+          <div class="kpi-card kpi-highlight">
+            <span class="kpi-label">Utilidad Neta del Periodo</span>
+            <strong class="kpi-value" id="bal-net-profit">$0</strong>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Cartera Total por Cobrar</span>
+            <strong class="kpi-value text-warning" id="bal-total-receivable">$0</strong>
           </div>
         </div>
 
-        <!-- FLUJO REAL DE PLATA (CAJA Y BANCOS) -->
-        <div class="card mb-16">
-          <div class="card-header">
-            <h4>🏦 Manejo Real de Plata (Flujo de Caja en el Periodo)</h4>
-          </div>
-          <div class="kpi-grid mt-12">
-            <div class="kpi-card kpi-green">
-              <span class="kpi-label">(+) Entradas Reales de Plata</span>
-              <strong id="bal-cash-in">$0</strong>
-              <small id="bal-cash-in-sub">Ef: $0 · Nequi: $0 · Abonos: $0</small>
-            </div>
-            <div class="kpi-card kpi-red" id="bal-purchases-card">
-              <span class="kpi-label">(-) Compras a Proveedores</span>
-              <strong id="bal-purchases-out">$0</strong>
-              <small id="bal-purchases-count">0 compras pagadas</small>
-            </div>
-            <div class="kpi-card kpi-amber">
-              <span class="kpi-label">(-) Gastos + Devol. Ef.</span>
-              <strong id="bal-ops-out">$0</strong>
-              <small id="bal-ops-out-sub">Gastos: $0 · Dev. Ef: $0</small>
-            </div>
-            <div class="kpi-card kpi-blue">
-              <span class="kpi-label">(=) Saldo Neto de Caja</span>
-              <strong id="bal-net-cash">$0</strong>
-              <small>Plata real disponible</small>
-            </div>
-          </div>
-        </div>
-
-        <!-- ESTADO DE RESULTADOS Y CARTERA (SOLO DUEÑO) -->
-        <div id="balance-owner-pnl-card" class="card mb-16">
-          <div class="card-header">
-            <h4>📈 Estado de Resultados y Movimiento de Cartera</h4>
-          </div>
-          <div class="kpi-grid mt-12">
-            <div class="kpi-card kpi-green">
-              <span class="kpi-label">Ventas Totales Facturadas</span>
-              <strong id="bal-sales">$0</strong>
-              <small id="bal-sales-count">0 facturas</small>
-            </div>
-            <div class="kpi-card kpi-blue">
-              <span class="kpi-label">Costo Mercancía Vendida</span>
-              <strong id="bal-cogs">$0</strong>
-              <small>Costo neto de lo vendido</small>
-            </div>
-            <div class="kpi-card kpi-purple">
-              <span class="kpi-label">Cartera del Mes (Fiado vs Abonos)</span>
-              <strong id="bal-credit-delta">$0</strong>
-              <small id="bal-credit-sub">Fiado: $0 · Cobrado: $0</small>
-            </div>
-            <div class="kpi-card kpi-dark">
-              <span class="kpi-label">Utilidad Neta del Periodo</span>
-              <strong id="bal-net-profit">$0</strong>
-              <small>Ventas - Costo - Gastos - Dev.</small>
-            </div>
-          </div>
-        </div>
-
-        <!-- RENDIMIENTO POR CONDUCTOR EN EL PERIODO (SOLO DUEÑO) -->
-        <div id="balance-drivers-card" class="card mb-16">
-          <div class="card-header">
-            <h4>🚚 Resumen Contable por Conductor / Ruta</h4>
-          </div>
-          <div id="balance-drivers-table" class="table-responsive mt-12"></div>
-        </div>
-
-        <!-- MOVIMIENTO POR PRODUCTO EN EL PERIODO -->
-        <div class="card mb-16">
-          <div class="card-header">
-            <h4>🧀 Movimiento y Rentabilidad por Producto</h4>
-          </div>
-          <div id="balance-products-table" class="table-responsive mt-12"></div>
-        </div>
-
-        <!-- GASTOS REGISTRADOS EN EL PERIODO -->
+        <!-- TABLA VENTAS POR PRODUCTO -->
         <div class="card">
-          <h4>💸 Detalle de Gastos en el Periodo</h4>
-          <div id="expenses-list" class="table-responsive mt-12"></div>
+          <div class="card-header">
+            <h3>🧀 Ventas y Margen por Producto</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Cant. Vendida</th>
+                  <th>Ingresos</th>
+                  <th>Costo</th>
+                  <th>Utilidad</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-bal-products"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- TABLA HISTORIAL DE FACTURAS -->
+        <div class="card">
+          <div class="card-header">
+            <h3>📑 Facturas y Devoluciones del Periodo</h3>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>#</th>
+                  <th>Cliente</th>
+                  <th>Ruta / Conductor</th>
+                  <th>Tipo</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-bal-sales"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- HERRAMIENTAS DE RESPALDO JSON (SOLO DUEÑO) -->
+        <div id="owner-backup-card" class="card hidden">
+          <div class="card-header">
+            <h3>🛡️ Copia de Seguridad de la Base de Datos</h3>
+            <span class="muted">Descarga o restaura toda la información del negocio en 1 clic</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-outline" id="btn-backup-json">💾 Descargar Respaldo (.json)</button>
+            <label class="btn btn-ghost file-btn">
+              ♻️ Restaurar Respaldo (.json)
+              <input type="file" id="input-restore-json" accept=".json" hidden />
+            </label>
+          </div>
         </div>
       </section>
-
     </main>
 
-    <!-- NAVEGACIÓN INFERIOR -->
-    <nav id="bottom-nav" class="bottom-nav">
-      <button type="button" class="nav-btn active" data-view="hoy" onclick="switchView('hoy')">
-        <span>📊</span>
-        <small>Hoy</small>
+    <!-- NAVEGACIÓN INFERIOR / LATERAL -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-item active" data-view="hoy">
+        <span class="nav-icon">📊</span>
+        <span>Hoy</span>
       </button>
-      <button type="button" class="nav-btn" data-view="pos" onclick="switchView('pos')">
-        <span>🛒</span>
-        <small>Vender</small>
+      <button type="button" class="nav-item" data-view="vender">
+        <span class="nav-icon">🧾</span>
+        <span>Vender</span>
       </button>
-      <button type="button" class="nav-btn owner-only" data-view="bodega" onclick="switchView('bodega')">
-        <span>🏭</span>
-        <small>Bodega</small>
+      <button type="button" class="nav-item" data-view="bodega">
+        <span class="nav-icon">📦</span>
+        <span>Bodega</span>
       </button>
-      <button type="button" class="nav-btn owner-only" data-view="rutas" onclick="switchView('rutas')">
-        <span>🚚</span>
-        <small>Rutas</small>
+      <button type="button" class="nav-item" data-view="rutas">
+        <span class="nav-icon">🚚</span>
+        <span>Rutas</span>
       </button>
-      <button type="button" class="nav-btn" data-view="clientes" onclick="switchView('clientes')">
-        <span>👥</span>
-        <small>Clientes</small>
+      <button type="button" class="nav-item" data-view="clientes">
+        <span class="nav-icon">🏪</span>
+        <span>Clientes</span>
       </button>
-      <button type="button" class="nav-btn" data-view="balance" onclick="switchView('balance')">
-        <span>💰</span>
-        <small>Balance</small>
+      <button type="button" class="nav-item" data-view="balance">
+        <span class="nav-icon">📈</span>
+        <span>Balance</span>
       </button>
     </nav>
   </div>
 
-  <!-- MODALES -->
-  <div id="modal-confirm" class="modal-backdrop hidden" style="z-index: 9999;">
-    <div class="modal-box" style="max-width: 440px;">
+  <!-- ==================== MODALES ==================== -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <!-- MODAL TIRILLA TÉRMICA (VENTA O ABONO) -->
+    <div id="modal-receipt" class="modal hidden">
       <div class="modal-header">
-        <h4 id="confirm-modal-title" style="font-size: 1.15rem;">⚠️ Confirmar Acción</h4>
-        <button type="button" class="btn-close" onclick="closeConfirmModal(false)">✕</button>
+        <h3>🧾 Comprobante Térmico</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
       </div>
-      <p id="confirm-modal-message" style="font-size: 1rem; line-height: 1.5; margin: 12px 0 18px;"></p>
-      <div class="btn-group">
-        <button type="button" class="btn btn-outline flex-1 btn-lg" onclick="closeConfirmModal(false)">Cancelar</button>
-        <button type="button" id="confirm-modal-ok-btn" class="btn btn-primary flex-1 btn-lg" onclick="closeConfirmModal(true)">Confirmar</button>
+      <div class="modal-body">
+        <pre id="receipt-preview" class="receipt-paper"></pre>
+      </div>
+      <div class="modal-footer wrap-btns">
+        <button type="button" class="btn btn-primary" id="btn-print-rawbt">🖨️ Imprimir RawBT</button>
+        <button type="button" class="btn btn-outline" id="btn-print-browser-receipt">📄 Imprimir Navegador</button>
+        <button type="button" class="btn btn-success" id="btn-share-receipt-wa">📲 WhatsApp</button>
       </div>
     </div>
-  </div>
 
-  <div id="modal-owner-phone" class="modal-backdrop hidden">
-    <div class="modal-box">
+    <!-- MODAL ESTADO DE CUENTA POR CLIENTE -->
+    <div id="modal-statement" class="modal modal-lg hidden">
       <div class="modal-header">
-        <h4>📲 WhatsApp del Dueño para Cierres</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-owner-phone')">✕</button>
+        <h3 id="statement-title">📜 Estado de Cuenta</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
       </div>
-      <form onsubmit="saveOwnerPhone(event)">
-        <p class="muted mb-12">Cuando tus conductores pulsen <strong>"Cierre WhatsApp"</strong> al terminar su ruta, toda su contabilidad diaria llegará directamente a este número.</p>
-        <div class="form-group">
-          <label for="owner-phone-input">Número de WhatsApp (10 dígitos)</label>
-          <input type="tel" id="owner-phone-input" required placeholder="Ej: 3101234567" />
+      <div class="modal-body">
+        <div id="statement-summary" class="statement-summary"></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Concepto</th>
+                <th>Cargo (+)</th>
+                <th>Abono / Dev (-)</th>
+                <th>Saldo</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-statement"></tbody>
+          </table>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Guardar Número</button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modal-support" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4>🛠️ Soporte y Buzón de Novedades</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-support')">✕</button>
       </div>
-      <form onsubmit="submitSupportReport(event)">
-        <p class="muted mb-12">El reporte se guarda en el buzón de la distribuidora y puedes enviarlo directo por WhatsApp.</p>
-        <div class="form-group">
-          <label for="support-type">Tipo de reporte</label>
-          <select id="support-type">
-            <option value="Falla Técnica / Sincronización">Falla Técnica / Sincronización</option>
-            <option value="Impresora / Tirilla / WhatsApp">Impresora / Tirilla / WhatsApp</option>
-            <option value="Inventario / Ruta / Cartera">Inventario / Ruta / Cartera</option>
-            <option value="Sugerencia de Mejora">Sugerencia de Mejora</option>
+      <div class="modal-footer wrap-btns">
+        <button type="button" class="btn btn-success" id="btn-statement-wa">📲 Enviar Extracto WhatsApp</button>
+        <button type="button" class="btn btn-primary" id="btn-statement-pay">💵 Registrar Abono</button>
+      </div>
+    </div>
+
+    <!-- MODAL REGISTRAR ABONO -->
+    <div id="modal-payment" class="modal hidden">
+      <div class="modal-header">
+        <h3>💵 Registrar Abono a Cartera</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
+      </div>
+      <form id="form-payment" class="modal-body">
+        <input type="hidden" id="pay-client-id" />
+        <div class="alert alert-info" id="pay-client-info">Cliente: —</div>
+        <div class="field">
+          <label for="pay-amount">Valor del abono ($)</label>
+          <input type="number" id="pay-amount" required min="100" step="100" />
+        </div>
+        <div class="field">
+          <label for="pay-method">Método de pago</label>
+          <select id="pay-method">
+            <option value="cash">💵 Efectivo</option>
+            <option value="transfer">📲 Transferencia (Nequi / Daviplata)</option>
           </select>
         </div>
-        <div class="form-group">
-          <label for="support-message">Describe lo sucedido</label>
-          <textarea id="support-message" rows="3" required placeholder="Ej: Al intentar imprimir una tirilla en ruta ocurrió..." style="width:100%; padding:10px; border:1px solid #cbd5e1; border-radius:8px; font-family:inherit;"></textarea>
+        <div class="field">
+          <label for="pay-note">Nota (opcional)</label>
+          <input type="text" id="pay-note" placeholder="Ej: Abono factura semana pasada" />
         </div>
-        <div class="btn-group">
-          <button type="submit" class="btn btn-primary flex-1">☁️ Guardar y WhatsApp</button>
-          <button type="button" class="btn btn-outline flex-1" onclick="saveSupportOnlyCloud()">📥 Solo Buzón</button>
-        </div>
+        <button type="submit" class="btn btn-primary btn-block">✅ Guardar y Generar Tirilla de Abono</button>
       </form>
-
-      <div class="mt-16" style="border-top: 1px solid #e2e8f0; padding-top: 12px;">
-        <h4 style="font-size: 0.95rem; margin-bottom: 8px;">📬 Buzón de Reportes Recientes</h4>
-        <div id="support-tickets-list" style="max-height: 210px; overflow-y: auto;">
-          <p class="muted">Sin reportes registrados.</p>
-        </div>
-      </div>
     </div>
-  </div>
 
-  <div id="modal-product" class="modal-backdrop hidden">
-    <div class="modal-box">
+    <!-- MODAL CLIENTE -->
+    <div id="modal-client" class="modal hidden">
       <div class="modal-header">
-        <h4 id="modal-product-title">Nuevo Producto</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-product')">✕</button>
+        <h3 id="modal-client-title">🏪 Nuevo Cliente</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
       </div>
-      <form onsubmit="saveProduct(event)">
+      <form id="form-client" class="modal-body">
+        <input type="hidden" id="cli-id" />
+        <div class="grid-2">
+          <div class="field">
+            <label for="cli-business">Nombre Tienda / Negocio *</label>
+            <input type="text" id="cli-business" required placeholder="Ej: Tienda La Esquina" />
+          </div>
+          <div class="field">
+            <label for="cli-name">Nombre Tendero / Contacto *</label>
+            <input type="text" id="cli-name" required placeholder="Ej: Don Pedro" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="cli-town">Pueblo / Zona *</label>
+            <input type="text" id="cli-town" list="towns-datalist" required placeholder="Ej: Ubaté" />
+            <datalist id="towns-datalist"></datalist>
+          </div>
+          <div class="field">
+            <label for="cli-phone">Teléfono / WhatsApp</label>
+            <input type="tel" id="cli-phone" placeholder="300 000 0000" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="cli-address">Dirección / Referencia</label>
+          <input type="text" id="cli-address" placeholder="Ej: Parque principal diagonal iglesia" />
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="cli-limit">Cupo máximo crédito ($)</label>
+            <input type="number" id="cli-limit" min="0" step="10000" value="500000" />
+          </div>
+          <div class="field">
+            <label for="cli-mora">Días plazo mora</label>
+            <input type="number" id="cli-mora" min="1" max="90" value="15" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">💾 Guardar Cliente</button>
+      </form>
+    </div>
+
+    <!-- MODAL PRODUCTO -->
+    <div id="modal-product" class="modal hidden">
+      <div class="modal-header">
+        <h3 id="modal-product-title">🧀 Producto</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
+      </div>
+      <form id="form-product" class="modal-body">
         <input type="hidden" id="prod-id" />
-        <div class="form-group">
-          <label for="prod-name">Nombre del producto</label>
-          <input type="text" id="prod-name" required placeholder="Ej: Queso Doble Crema Bloque" />
+        <div class="field">
+          <label for="prod-name">Nombre del producto *</label>
+          <input type="text" id="prod-name" required placeholder="Ej: Queso Doble Crema x 2.5kg" />
         </div>
-        <div class="form-group">
-          <label for="prod-mode">Modalidad de control y venta</label>
-          <select id="prod-mode" onchange="toggleProductModeFields()">
-            <option value="fixed">Por unidad o peso fijo (ej: Yogurt, Bolsa, o solo Kilos)</option>
-            <option value="unit_kg">Por unidades pesadas en Kilos (ej: Queso por piezas/bloques + kg)</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label for="prod-unit">Unidad de medida</label>
+        <div class="grid-2">
+          <div class="field">
+            <label for="prod-category">Categoría</label>
+            <input type="text" id="prod-category" placeholder="Quesos, Yogures, Lácteos..." value="Lácteos" />
+          </div>
+          <div class="field">
+            <label for="prod-unit">Presentación / Unidad</label>
             <select id="prod-unit">
-              <option value="kg">Kilogramos (kg)</option>
-              <option value="bloque">Bloques</option>
-              <option value="unidad">Unidades</option>
-              <option value="libra">Libras</option>
-            </select>
-          </div>
-          <div class="form-group flex-1">
-            <label id="prod-stock-label" for="prod-stock">Stock inicial en Bodega</label>
-            <input type="number" id="prod-stock" step="0.01" min="0" value="0" required />
-          </div>
-          <div class="form-group flex-1 hidden" id="prod-stock-kg-group">
-            <label for="prod-stock-kg">Kilos iniciales en Bodega (kg)</label>
-            <input type="number" id="prod-stock-kg" step="0.01" min="0" value="0" />
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label id="prod-cost-label" for="prod-cost">Costo de Compra ($)</label>
-            <input type="number" id="prod-cost" step="10" min="0" required placeholder="Ej: 13500" />
-          </div>
-          <div class="form-group flex-1">
-            <label id="prod-price-label" for="prod-price">Precio Base Venta ($)</label>
-            <input type="number" id="prod-price" step="10" min="0" required placeholder="Ej: 16500" />
-          </div>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Guardar Producto</button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modal-purchase" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4>📥 Registrar Compra a Proveedor</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-purchase')">✕</button>
-      </div>
-      <form onsubmit="savePurchase(event)">
-        <div class="form-group">
-          <label for="purch-supplier">Proveedor / Planta</label>
-          <input type="text" id="purch-supplier" required placeholder="Ej: Lácteos San Jorge" />
-        </div>
-        <div class="form-group">
-          <label for="purch-product">Producto comprado</label>
-          <select id="purch-product" required onchange="prefillPurchaseCost()"></select>
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label id="purch-qty-label" for="purch-qty">Cantidad</label>
-            <input type="number" id="purch-qty" step="0.01" min="0.01" required placeholder="Ej: 100" />
-          </div>
-          <div class="form-group flex-1 hidden" id="purch-kg-group">
-            <label for="purch-kg">Peso total comprado (kg)</label>
-            <input type="number" id="purch-kg" step="0.01" min="0.01" placeholder="Ej: 245.5" />
-          </div>
-          <div class="form-group flex-1">
-            <label id="purch-unit-cost-label" for="purch-unit-cost">Costo unitario ($)</label>
-            <input type="number" id="purch-unit-cost" step="10" min="0" required />
-          </div>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Sumar a Bodega</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- MODAL GESTIONAR PUEBLOS / ZONAS -->
-  <div id="modal-zones" class="modal-backdrop hidden">
-    <div class="modal-box" style="max-width: 460px;">
-      <div class="modal-header">
-        <h4>📍 Pueblos, Zonas y Rutas Guardadas</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-zones')">✕</button>
-      </div>
-      <form onsubmit="handleAddZoneFromModal(event)" class="mb-12">
-        <p class="muted mb-8">Agrega aquí los pueblos o zonas donde atiendes clientes (ej: <strong>Bogotá</strong>, <strong>Ubaté</strong>, <strong>Lenguazaque</strong>). Quedarán guardados automáticamente.</p>
-        <div class="form-row">
-          <div class="form-group flex-2">
-            <input type="text" id="new-zone-name-input" required placeholder="Nombre del pueblo o zona..." />
-          </div>
-          <div class="form-group flex-1">
-            <button type="submit" class="btn btn-primary btn-block">+ Agregar</button>
-          </div>
-        </div>
-      </form>
-      <div id="zones-manager-list" style="max-height: 260px; overflow-y: auto;"></div>
-    </div>
-  </div>
-
-  <!-- MODAL CLIENTE / TIENDA -->
-  <div id="modal-client" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4 id="modal-client-title">Nuevo Cliente / Tienda</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-client')">✕</button>
-      </div>
-      <form onsubmit="saveClient(event)">
-        <input type="hidden" id="client-id" />
-        <div class="form-group">
-          <label for="client-name">Nombre del Cliente o Negocio</label>
-          <input type="text" id="client-name" required placeholder="Ej: Tienda La Esquina - Don Pedro" />
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label for="client-zone-select">Pueblo / Zona / Ruta</label>
-            <select id="client-zone-select" onchange="handleClientZoneSelectChange()"></select>
-            <input type="text" id="client-zone-new" class="hidden mt-8" placeholder="Escribe el nuevo pueblo o zona (Ej: Zipaquirá)" />
-          </div>
-          <div class="form-group flex-1">
-            <label for="client-phone">WhatsApp (10 dígitos)</label>
-            <input type="tel" id="client-phone" placeholder="Ej: 3101234567" />
-          </div>
-        </div>
-        <div class="form-group">
-          <label>Tarifas Especiales por Producto (Opcional — dejar vacío para usar precio base)</label>
-          <div id="client-custom-prices-list" class="custom-prices-box"></div>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Guardar Cliente</button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modal-abono" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4>💵 Registrar Abono de Cliente</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-abono')">✕</button>
-      </div>
-      <form onsubmit="saveClientAbono(event)">
-        <input type="hidden" id="abono-client-id" />
-        <p id="abono-client-info" class="mb-12"><strong>Cliente</strong> — Deuda: $0</p>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label for="abono-amount">Monto del abono ($)</label>
-            <input type="number" id="abono-amount" step="100" min="100" required />
-          </div>
-          <div class="form-group flex-1">
-            <label for="abono-method">Método</label>
-            <select id="abono-method">
-              <option value="efectivo">💵 Efectivo</option>
-              <option value="nequi">📱 Nequi / Transferencia</option>
+              <option value="unidad">Unidad</option>
+              <option value="bloque">Bloque</option>
+              <option value="kg">Kilos (Kg)</option>
             </select>
           </div>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Registrar Abono</button>
+        <div class="grid-2">
+          <div class="field">
+            <label for="prod-cost">Costo unitario ($)</label>
+            <input type="number" id="prod-cost" required min="0" step="50" />
+          </div>
+          <div class="field">
+            <label for="prod-price">Precio de venta ($)</label>
+            <input type="number" id="prod-price" required min="0" step="50" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="prod-stock">Stock actual en Bodega</label>
+            <input type="number" id="prod-stock" required min="0" step="0.01" />
+          </div>
+          <div class="field">
+            <label for="prod-min">Alerta Stock Mínimo</label>
+            <input type="number" id="prod-min" min="0" step="0.5" value="10" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">💾 Guardar Producto</button>
       </form>
     </div>
-  </div>
 
-  <div id="modal-return" class="modal-backdrop hidden">
-    <div class="modal-box">
+    <!-- MODAL DESPACHO A RUTA -->
+    <div id="modal-dispatch" class="modal modal-lg hidden">
       <div class="modal-header">
-        <h4>↩️ Registrar Devolución de Producto</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-return')">✕</button>
+        <h3>🚚 Despachar Carga / Retornar Sobrantes</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
       </div>
-      <form onsubmit="saveReturn(event)">
-        <div class="form-group">
-          <label for="ret-client">Cliente</label>
-          <select id="ret-client">
-            <option value="">Cliente Mostrador</option>
-          </select>
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label for="ret-product">Producto devuelto</label>
-            <select id="ret-product" required onchange="prefillReturnPrice()"></select>
+      <form id="form-dispatch" class="modal-body">
+        <div class="grid-2">
+          <div class="field">
+            <label for="disp-driver">Conductor *</label>
+            <select id="disp-driver" required></select>
           </div>
-          <div class="form-group flex-1">
-            <label id="ret-qty-label" for="ret-qty">Cantidad</label>
-            <input type="number" id="ret-qty" step="0.01" min="0.01" required oninput="prefillReturnPrice()" />
-          </div>
-          <div class="form-group flex-1 hidden" id="ret-kg-group">
-            <label for="ret-kg">Peso devuelto (kg)</label>
-            <input type="number" id="ret-kg" step="0.01" min="0.01" oninput="prefillReturnPrice()" />
-          </div>
-        </div>
-        <div class="form-row">
-          <div class="form-group flex-1">
-            <label for="ret-amount">Valor a descontar ($)</label>
-            <input type="number" id="ret-amount" step="100" min="0" required />
-          </div>
-          <div class="form-group flex-1">
-            <label for="ret-restock">¿Producto en buen estado?</label>
-            <select id="ret-restock">
-              <option value="no">No (Merma / Daño)</option>
-              <option value="yes">Sí (Reintegrar a mi stock)</option>
+          <div class="field">
+            <label for="disp-type">Tipo de movimiento</label>
+            <select id="disp-type">
+              <option value="load">📤 Cargar Camión (Sale de Bodega)</option>
+              <option value="return_to_warehouse">📥 Retornar Sobrante (Entra a Bodega)</option>
             </select>
           </div>
         </div>
-        <div class="form-group">
-          <label for="ret-reason">Motivo</label>
-          <input type="text" id="ret-reason" placeholder="Ej: Empaque roto / Cambio por vencimiento" />
+        <div class="btn-row mb-1">
+          <button type="button" class="btn btn-sm btn-outline" id="btn-autofill-preorders">
+            ⚡ Autocompletar con Preventas Pendientes
+          </button>
         </div>
-        <button type="submit" class="btn btn-primary btn-block">Guardar Devolución</button>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Producto</th>
+                <th>Bodega</th>
+                <th>En Camión</th>
+                <th>Preventa</th>
+                <th>Cantidad</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-dispatch-items"></tbody>
+          </table>
+        </div>
+        <div class="field mt-1">
+          <label for="disp-note">Observación de ruta</label>
+          <input type="text" id="disp-note" placeholder="Ej: Ruta Ubaté - Lenguazaque mañana" />
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">✅ Confirmar Movimiento de Carga</button>
       </form>
     </div>
-  </div>
 
-  <div id="modal-expense" class="modal-backdrop hidden">
-    <div class="modal-box">
+    <!-- MODAL GASTO -->
+    <div id="modal-expense" class="modal hidden">
       <div class="modal-header">
-        <h4>💸 Registrar Gasto</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-expense')">✕</button>
+        <h3>💸 Registrar Gasto / Egreso</h3>
+        <button type="button" class="btn-close" data-close-modal>✕</button>
       </div>
-      <form onsubmit="saveExpense(event)">
-        <div class="form-group">
+      <form id="form-expense" class="modal-body">
+        <div class="field">
           <label for="exp-category">Categoría</label>
           <select id="exp-category">
-            <option value="Combustible">⛽ Combustible / Gasolina</option>
-            <option value="Peajes y Parqueo">🛣️ Peajes y Parqueadero</option>
-            <option value="Empaques y Bolsas">🛍️ Empaques y Bolsas</option>
-            <option value="Mantenimiento Vehículo">🔧 Mantenimiento Vehículo</option>
-            <option value="Nómina / Viáticos">👷 Nómina / Viáticos</option>
-            <option value="Otros">📌 Otros Gastos</option>
+            <option value="Combustible / ACPM">⛽ Combustible / ACPM</option>
+            <option value="Peajes / Parqueadero">🛣️ Peajes / Parqueadero</option>
+            <option value="Alimentación / Viáticos">🍽️ Alimentación / Viáticos</option>
+            <option value="Mantenimiento / Pinchazo">🔧 Mantenimiento / Pinchazo</option>
+            <option value="Otros gastos">📌 Otros gastos</option>
           </select>
         </div>
-        <div class="form-group">
+        <div class="field">
+          <label for="exp-amount">Valor ($)</label>
+          <input type="number" id="exp-amount" required min="100" step="100" />
+        </div>
+        <div class="field">
           <label for="exp-desc">Descripción</label>
-          <input type="text" id="exp-desc" required placeholder="Ej: Tanqueo camioneta ruta norte" />
+          <input type="text" id="exp-desc" required placeholder="Ej: Tanqueo estación Ubaté" />
         </div>
-        <div class="form-group">
-          <label for="exp-amount">Monto ($)</label>
-          <input type="number" id="exp-amount" step="100" min="100" required />
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">Guardar Gasto</button>
+        <button type="submit" class="btn btn-primary btn-block">💾 Guardar Gasto</button>
       </form>
     </div>
   </div>
 
-  <div id="modal-receipt" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4>🧾 Recibo de Venta</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-receipt')">✕</button>
-      </div>
-      <pre id="receipt-preview-text" class="receipt-paper"></pre>
-      <div class="receipt-actions mt-12">
-        <button type="button" class="btn btn-primary btn-block" onclick="printViaRawBT()">🖨️ Imprimir RawBT (Android Térmica)</button>
-        <button type="button" class="btn btn-outline btn-block mt-8" onclick="printBrowserReceipt()">📄 Imprimir / PDF (iPhone y PC)</button>
-        <button type="button" class="btn btn-whatsapp btn-block mt-8" onclick="sendReceiptWhatsApp()">📲 Enviar Tirilla por WhatsApp</button>
-      </div>
-    </div>
-  </div>
+  <!-- CONTENEDORES OCULTOS EXCLUSIVOS PARA IMPRESIÓN -->
+  <div id="print-receipt-area" class="print-only-receipt"></div>
+  <div id="print-report-area" class="print-only-report"></div>
 
-  <div id="modal-install-help" class="modal-backdrop hidden">
-    <div class="modal-box">
-      <div class="modal-header">
-        <h4>📲 Instalar RutaLáctea Pro como App</h4>
-        <button type="button" class="btn-close" onclick="closeModal('modal-install-help')">✕</button>
-      </div>
-      <div class="install-steps">
-        <div class="install-card">
-          <h5>🤖 En Android (Chrome)</h5>
-          <p>1. Abre esta página en <strong>Google Chrome</strong>.<br>
-          2. Toca los <strong>3 puntos (⋮)</strong> arriba a la derecha.<br>
-          3. Selecciona <strong>"Instalar aplicación"</strong> o <strong>"Agregar a pantalla principal"</strong>.</p>
-        </div>
-        <div class="install-card mt-8">
-          <h5>🍎 En iPhone / iPad (iOS Safari)</h5>
-          <p>1. Abre esta página en <strong>Safari</strong>.<br>
-          2. Toca el botón <strong>Compartir (⬆️)</strong> en la barra inferior.<br>
-          3. Baja y toca <strong>"Agregar a pantalla de inicio"</strong> y luego <strong>Agregar</strong>.</p>
-        </div>
-        <div class="install-card mt-8">
-          <h5>💻 En Computador (Windows / Mac)</h5>
-          <p>Haz clic en el ícono de <strong>Instalar (⊕)</strong> en la barra de direcciones de Chrome o Edge.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <div id="toast-container" class="toast-container"></div>
-
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

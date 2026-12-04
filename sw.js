@@ -1,5 +1,5 @@
-const CACHE_NAME = 'rutalactea-pro-v9';
-const ASSETS = [
+const CACHE_NAME = 'rutalactea-pro-v11';
+const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
@@ -8,41 +8,47 @@ const ASSETS = [
   './manifest.json'
 ];
 
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  }
-});
-
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
-  );
   self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => {
+      return Promise.allSettled(APP_SHELL.map((url) => cache.add(url)));
+    })
+  );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    )
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+        )
+      )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
+// Network-First para siempre traer cambios nuevos y responder offline si cae la red
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  const url = new URL(event.request.url);
-  if (url.hostname.includes('firebaseio.com') || url.hostname.includes('googleapis.com')) {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  // No cachear peticiones internas de Firebase Realtime DB / Auth
+  if (req.url.includes('firebaseio.com') || req.url.includes('googleapis.com/identitytoolkit')) {
     return;
   }
+
   event.respondWith(
-    fetch(event.request)
-      .then((response) => {
-        const clone = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        return response;
+    fetch(req)
+      .then((networkRes) => {
+        if (networkRes && networkRes.status === 200) {
+          const copy = networkRes.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return networkRes;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
   );
 });
