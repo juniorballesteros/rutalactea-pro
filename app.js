@@ -32,6 +32,7 @@ const isFirebaseConfigured = Boolean(
 
 let auth = null;
 let db = null;
+let isRegistering = false;
 
 if (isFirebaseConfigured) {
   const fbApp = initializeApp(firebaseConfig);
@@ -89,17 +90,14 @@ function normalizeZoneKey(zoneName) {
 
 function getAllKnownZones() {
   const map = new Map();
-  // Zonas base sugeridas iniciales
   ['Bogotá', 'Ubaté'].forEach((baseName) => {
     map.set(normalizeZoneKey(baseName), baseName);
   });
-  // Zonas guardadas explícitamente en Firebase / local
   Object.values(state.zones || {}).forEach((z) => {
     const clean = String(z?.name || z || '').trim();
     if (!clean) return;
     map.set(normalizeZoneKey(clean), clean);
   });
-  // Zonas ya existentes en clientes registrados
   Object.values(state.clients || {}).forEach((c) => {
     const clean = String(c?.zone || '').trim();
     if (!clean) return;
@@ -252,22 +250,31 @@ function loadLocalCache() {
   }
 }
 
+async function syncWriteOperation(opPromise) {
+  if (!navigator.onLine) {
+    // Firebase RTDB mantiene la operación en cola interna hasta que vuelva la señal
+    opPromise.catch((err) => console.warn('Pendiente sincronización offline:', err));
+    return;
+  }
+  await opPromise;
+}
+
 async function dbSetPath(subPath, value) {
   saveLocalCache();
   if (!isFirebaseConfigured || !db || !state.workspaceId) return;
-  await set(ref(db, `workspaces/${state.workspaceId}/${subPath}`), value);
+  await syncWriteOperation(set(ref(db, `workspaces/${state.workspaceId}/${subPath}`), value));
 }
 
 async function dbUpdatePath(subPath, updatesObj) {
   saveLocalCache();
   if (!isFirebaseConfigured || !db || !state.workspaceId) return;
-  await update(ref(db, `workspaces/${state.workspaceId}/${subPath}`), updatesObj);
+  await syncWriteOperation(update(ref(db, `workspaces/${state.workspaceId}/${subPath}`), updatesObj));
 }
 
 async function dbRemovePath(subPath) {
   saveLocalCache();
   if (!isFirebaseConfigured || !db || !state.workspaceId) return;
-  await remove(ref(db, `workspaces/${state.workspaceId}/${subPath}`));
+  await syncWriteOperation(remove(ref(db, `workspaces/${state.workspaceId}/${subPath}`)));
 }
 
 function detachWorkspaceListeners() {
@@ -428,6 +435,7 @@ window.handleRegister = async (e) => {
     return;
   }
 
+  isRegistering = true;
   try {
     let resolvedCompany = companyInput || APP_DEFAULTS.appName;
     if (role === 'driver') {
@@ -468,9 +476,7 @@ window.handleRegister = async (e) => {
       });
     }
 
-    if (!state.user) {
-      startSession(userProfile);
-    }
+    startSession(userProfile);
     showToast('¡Registro exitoso!');
   } catch (err) {
     console.error(err);
@@ -481,6 +487,8 @@ window.handleRegister = async (e) => {
     } else {
       showToast('Error al registrar: ' + (err.message || 'Verifica tus datos'));
     }
+  } finally {
+    isRegistering = false;
   }
 };
 
@@ -512,7 +520,7 @@ window.handleLogin = async (e) => {
   try {
     const cred = await signInWithEmailAndPassword(auth, email, password);
     const profile = await resolveOrRecoverUserProfile(cred.user);
-    if (!state.user) {
+    if (!state.user || state.user.uid !== profile.uid) {
       startSession(profile);
     }
     showToast('Bienvenido de nuevo');
@@ -1093,10 +1101,16 @@ window.addToPosCart = (productId) => {
   const clientId = $('pos-client-select').value;
   const unitPrice = getEffectiveUnitPrice(productId, clientId);
 
+  if (avail <= 0 || (isWeighted && availKg <= 0)) {
+    showToast(`Sin inventario disponible de ${prod.name}`);
+    return;
+  }
+
   const existing = state.cart.find((i) => i.productId === productId);
   const currentQty = existing ? existing.qty : 0;
+  const stepQty = currentQty === 0 ? Math.min(1, avail) : 1;
 
-  if (currentQty + 1 > avail || (isWeighted && availKg <= 0)) {
+  if (currentQty + stepQty > avail) {
     showToast(
       isWeighted
         ? `Stock máximo disponible: ${avail} ${prod.unit} (${availKg.toFixed(2)} kg)`
@@ -1106,14 +1120,14 @@ window.addToPosCart = (productId) => {
   }
 
   if (existing) {
-    existing.qty = Number((existing.qty + 1).toFixed(2));
+    existing.qty = Number((existing.qty + stepQty).toFixed(2));
   } else {
     state.cart.push({
       productId,
       name: prod.name,
       unit: prod.unit,
       isWeighted,
-      qty: 1,
+      qty: Number(stepQty.toFixed(2)),
       kg: 0,
       price: unitPrice,
       cost: Number(prod.cost || 0)
@@ -1227,7 +1241,16 @@ window.completePosSale = async () => {
 
   const total = state.cart.reduce((acc, i) => acc + getCartItemSubtotal(i), 0);
   const totalCost = state.cart.reduce((acc, i) => acc + getCartItemCostTotal(i), 0);
-  const received = method === 'efectivo' ? (Number($('pos-cash-received').value) || total) : total;
+  const rawCashInput = ($('pos-cash-received').value || '').trim();
+  const received = method === 'efectivo'
+    ? (rawCashInput !== '' ? Number(rawCashInput) : total)
+    : total;
+
+  if (method === 'efectivo' && rawCashInput !== '' && received < total) {
+    showToast(`El efectivo recibido (${formatCOP(received)}) es menor al total (${formatCOP(total)})`);
+    return;
+  }
+
   const change = method === 'efectivo' ? Math.max(0, received - total) : 0;
 
   const saleId = genId('sale');
@@ -1563,7 +1586,6 @@ window.openQuickClientModal = (clientId = null) => {
   $('client-id').value = client ? client.id : '';
   $('client-name').value = client ? client.name : '';
 
-  // Preseleccionar zona si viene de un filtro activo en POS o Clientes
   let defaultZone = client ? (client.zone || '') : '';
   if (!client) {
     const activeView = getActiveViewName();
@@ -1784,6 +1806,12 @@ window.printViaRawBT = () => {
 };
 
 window.printBrowserReceipt = () => {
+  document.body.classList.add('printing-receipt');
+  const cleanup = () => {
+    document.body.classList.remove('printing-receipt');
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
   window.print();
 };
 
@@ -1982,7 +2010,7 @@ function computePeriodAccounting() {
   const salesSum = salesFiltered.reduce((a, s) => a + Number(s.total || 0), 0);
   const grossCogs = salesFiltered.reduce((a, s) => a + Number(s.totalCost || 0), 0);
   const recoveredCogs = retFiltered.reduce((a, r) => a + Number(r.recoveredCost || 0), 0);
-  const netCogs = Math.max(0, grossCogs - recoveredCogs);
+  const netCogs = grossCogs - recoveredCogs;
 
   const expSum = expFiltered.reduce((a, e) => a + Number(e.amount || 0), 0);
   const retSum = retFiltered.reduce((a, r) => a + Number(r.amount || 0), 0);
@@ -2167,7 +2195,7 @@ function renderHoyView() {
   }, 0);
   const grossCash = cashSales + cashAbonos;
   const netCash = grossCash - totalExp - devolEfectivo;
-  const netProfit = totalSales - Math.max(0, totalCost - recoveredCost) - totalExp - totalRet;
+  const netProfit = totalSales - (totalCost - recoveredCost) - totalExp - totalRet;
 
   $('kpi-sales-total').textContent = formatCOP(totalSales);
   $('kpi-sales-count').textContent = `${salesDay.length} facturas`;
@@ -2187,8 +2215,17 @@ function renderHoyView() {
       ? driversArr
           .map(([, drv]) => {
             const drvSales = salesDay.filter((s) => s.driverEmail === drv.email);
+            const drvAbonos = abonosDay.filter((a) => a.driverEmail === drv.email);
+            const drvExp = expDay.filter((x) => x.driverEmail === drv.email);
+            const drvRet = retDay.filter((r) => r.driverEmail === drv.email);
+
             const drvTotal = drvSales.reduce((a, s) => a + Number(s.total || 0), 0);
             const drvCash = drvSales.filter((s) => s.method === 'efectivo').reduce((a, s) => a + Number(s.total || 0), 0);
+            const drvAbonoCash = drvAbonos.filter((a) => a.method === 'efectivo').reduce((a, x) => a + Number(x.amount || 0), 0);
+            const drvExpTotal = drvExp.reduce((a, x) => a + Number(x.amount || 0), 0);
+            const drvRetCash = drvRet.reduce((a, r) => a + Math.max(0, Number(r.amount || 0) - Number(r.debtDiscounted || 0)), 0);
+            const drvNetCash = drvCash + drvAbonoCash - drvExpTotal - drvRetCash;
+
             const lastSale = [...drvSales].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
             const stockItems = Object.entries(drv.stock || {})
               .filter(([, q]) => Number(q) > 0)
@@ -2206,7 +2243,7 @@ function renderHoyView() {
                   <strong>🚚 ${escapeHtml(drv.name)}</strong>
                   <span class="badge badge-green">Vendió: ${formatCOP(drvTotal)}</span>
                 </div>
-                <p class="muted">Efectivo en fecha: <strong>${formatCOP(drvCash)}</strong> (${drvSales.length} ventas)</p>
+                <p class="muted">Ventas Ef.: <strong>${formatCOP(drvCash)}</strong> (${drvSales.length} ventas) · Neto a entregar: <strong>${formatCOP(drvNetCash)}</strong></p>
                 <p class="muted mt-8">📦 <strong>En vehículo ahora:</strong> ${stockItems || 'Sin carga asignada'}</p>
                 <p class="muted mt-8">🕒 Última venta: ${lastSale ? `${lastSale.time} (${escapeHtml(lastSale.clientName)})` : 'Sin ventas en fecha'}</p>
               </div>
@@ -2737,8 +2774,6 @@ function renderClientsView() {
     return;
   }
 
-  // Si se elige una zona específica, mostramos directamente los clientes de esa zona;
-  // si está en "Todos", desglosamos agrupados por cada Pueblo / Zona
   if (activeFilter !== 'ALL') {
     $('clients-list').innerHTML = `<div class="clients-grid">${filtered.map(renderClientCardHtml).join('')}</div>`;
     return;
@@ -2781,15 +2816,19 @@ function renderBalanceView() {
   const isOwner = state.user.role === 'owner';
 
   if (isOwner) {
-    const prevVal = $('balance-driver-filter').value || 'ALL';
+    const filterEl = $('balance-driver-filter');
+    const prevVal = filterEl.value || 'ALL';
+    const driverList = Object.values(state.drivers);
+    const validValues = new Set(['ALL', state.user.email, ...driverList.map((d) => d.email)]);
+
     const options =
       '<option value="ALL">Todos (Empresa Completa)</option>' +
       `<option value="${escapeHtml(state.user.email)}">${escapeHtml(state.user.name)} (Bodega / Dueño)</option>` +
-      Object.values(state.drivers)
+      driverList
         .map((d) => `<option value="${escapeHtml(d.email)}">🚚 ${escapeHtml(d.name)}</option>`)
         .join('');
-    $('balance-driver-filter').innerHTML = options;
-    $('balance-driver-filter').value = prevVal;
+    filterEl.innerHTML = options;
+    filterEl.value = validValues.has(prevVal) ? prevVal : 'ALL';
   }
 
   const m = computePeriodAccounting();
@@ -3032,6 +3071,7 @@ if (!isFirebaseConfigured) {
   }
 } else {
   onAuthStateChanged(auth, async (fbUser) => {
+    if (isRegistering) return;
     if (!fbUser) {
       $('app-shell').classList.add('hidden');
       $('auth-screen').classList.remove('hidden');
@@ -3039,7 +3079,7 @@ if (!isFirebaseConfigured) {
     }
     try {
       const profile = await resolveOrRecoverUserProfile(fbUser);
-      if (profile && !state.user) {
+      if (profile && (!state.user || state.user.uid !== profile.uid)) {
         startSession(profile);
       }
     } catch (err) {

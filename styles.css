@@ -642,14 +642,43 @@ th {
 .text-center { text-align: center; }
 
 @media print {
-  body * { visibility: hidden; }
-  #receipt-preview-text, #receipt-preview-text * { visibility: visible; }
-  #receipt-preview-text {
+  body {
+    background: #fff;
+    padding: 0;
+  }
+
+  /* Modo impresión de tirilla POS (58mm) */
+  body.printing-receipt * {
+    visibility: hidden;
+  }
+  body.printing-receipt #receipt-preview-text,
+  body.printing-receipt #receipt-preview-text * {
+    visibility: visible;
+  }
+  body.printing-receipt #receipt-preview-text {
     position: fixed;
     left: 0;
     top: 0;
     width: 58mm;
     border: none;
     background: #fff;
+  }
+
+  /* Modo impresión de Balance / Reportes completos */
+  body:not(.printing-receipt) .topbar,
+  body:not(.printing-receipt) .bottom-nav,
+  body:not(.printing-receipt) .btn,
+  body:not(.printing-receipt) .toast-container,
+  body:not(.printing-receipt) .modal-backdrop {
+    display: none !important;
+  }
+  body:not(.printing-receipt) .main-content {
+    max-width: 100%;
+    padding: 0;
+  }
+  body:not(.printing-receipt) .card,
+  body:not(.printing-receipt) .kpi-card {
+    box-shadow: none;
+    break-inside: avoid;
   }
 }
