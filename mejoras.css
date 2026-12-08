@@ -45,3 +45,4 @@ body{transition:background .3s,color .3s}
 @keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}.toast{animation:none!important}}
 #panel ol{padding-left:22px;margin:6px 0 14px}body.dark .btn[class*="outline"],body.dark #btn-share-day-wa{color:#e8f0ec}
+body.dark .btn[class*="outline"]{background:transparent;color:#e8f0ec}

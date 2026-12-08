@@ -1,0 +1,57 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "ownerIndex": {
+      "$key": {
+        ".read": true,
+        ".write": "auth != null && $key === auth.token.email.toLowerCase().replace('.', ',') && newData.child('ownerUid').val() === auth.uid && newData.child('companyId').val() === 'comp_' + auth.uid"
+      }
+    },
+    "companies": {
+      "$cid": {
+        ".read": "(auth != null && $cid === 'comp_' + auth.uid) || (auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true)",
+        ".write": "auth != null && $cid === 'comp_' + auth.uid",
+        "drivers": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && newData.exists()"
+          }
+        },
+        "clients": {
+          "$id": {
+            ".write": "auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true && newData.exists()"
+          }
+        },
+        "sales": {
+          "$id": {
+            ".write": "auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true && newData.exists()"
+          }
+        },
+        "payments": {
+          "$id": {
+            ".write": "auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true && newData.exists()"
+          }
+        },
+        "expenses": {
+          "$id": {
+            ".write": "auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true && newData.exists()"
+          }
+        },
+        "preorders": {
+          "$id": {
+            ".write": "auth != null && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true && newData.exists()"
+          }
+        },
+        "driverStock": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('companies/' + $cid + '/approved/' + auth.uid).val() === true"
+          }
+        }
+      }
+    }
+  }
+}

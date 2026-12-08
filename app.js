@@ -154,6 +154,7 @@ function loadLocalCache() {
     const parsed = clean(JSON.parse(raw));
     state.data = {
       info: parsed.info || {},
+      approved: parsed.approved || {},
       drivers: parsed.drivers || {},
       products: parsed.products || {},
       driverStock: parsed.driverStock || {},
@@ -244,7 +245,7 @@ async function flushOutbox() {
       sent.add(item.id);
     } catch (err) {
       console.warn('Pendiente por sincronizar:', err);
-      break; // conserva el orden
+      if (!String(err.code || err.message).toUpperCase().includes('PERMISSION')) break; // sin señal: conserva el orden
     }
   }
   localStorage.setItem(getOutboxKey(), JSON.stringify(JSON.parse(localStorage.getItem(getOutboxKey()) || '[]').filter((i) => !sent.has(i.id))));
@@ -482,6 +483,7 @@ function subscribeCompanyData() {
     const val = clean(snap.val());
     state.data = {
       info: val.info || {},
+      approved: val.approved || {},
       drivers: val.drivers || {},
       products: val.products || {},
       driverStock: val.driverStock || {},
@@ -493,8 +495,12 @@ function subscribeCompanyData() {
       dispatches: val.dispatches || {}
     };
     saveLocalCache();
+    document.dispatchEvent(new Event('rlp:data'));
     $('header-company-name').textContent = state.data.info.name || CONFIG_DEFAULTS.appName;
     renderAll();
+  }, () => {
+    document.dispatchEvent(new Event('rlp:data'));
+    alert('Tu cuenta espera la aprobación del dueño. Cuando te apruebe, vuelve a abrir la app.');
   });
 }
 
@@ -2463,4 +2469,4 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
 }
-window.RLP = { state, auth, sendPasswordResetEmail, formatCOP, isOwner, todayISO };
+window.RLP = { commitUpdates, state, auth, sendPasswordResetEmail, formatCOP, isOwner, todayISO };

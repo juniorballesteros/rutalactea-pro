@@ -18,3 +18,23 @@
 .fx-off *{animation:none!important;transition:none!important}
 .fx-off #auth-canvas,.fx-off #app-canvas{display:none}
 @media print{#app-canvas,.confeti{display:none}}
+#splash{position:fixed;inset:0;z-index:10000;display:grid;place-content:center;justify-items:center;gap:14px;background:#064e3b;color:#fff;font-size:22px;animation:fade .35s 1.6s forwards}
+.botella{position:relative;width:70px;height:130px;border:4px solid #fff;border-radius:24px 24px 14px 14px;overflow:hidden}
+.botella i{position:absolute;inset:auto 0 0;height:85%;background:#fff;animation:llenar 1.4s ease}
+.fx-loading [id^=kpi-]{color:transparent!important;border-radius:6px;background:linear-gradient(90deg,#94a3b833 25%,#94a3b888 50%,#94a3b833 75%) 0 0/200% 100%;animation:shim 1.2s linear infinite}
+#saludo{font-weight:700;font-size:1.15rem}#saludo span{display:inline-block;animation:flotar 3s ease-in-out infinite}
+#ruta{overflow:hidden;border-bottom:2px dashed #15734766;margin-bottom:10px;height:30px}
+#ruta span{display:inline-block;position:relative;animation:viajar 9s linear infinite}
+.onda{position:fixed;width:60px;height:60px;margin:-30px;border-radius:50%;background:#10b98155;pointer-events:none;z-index:9997;animation:fx-rip .5s forwards}
+.card{background-image:radial-gradient(160px at var(--mx,-200px) var(--my,-200px),#10b9811f,transparent)}
+.ring{width:120px;height:120px;margin:8px auto;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;background:conic-gradient(#10b981 calc(var(--p)*1%),#94a3b844 0)}
+.ring span{width:94px;height:94px;border-radius:50%;background:#fff;color:#14352a;display:grid;place-content:center;font-weight:800}
+.tanque{position:relative;height:56px;border:2px solid #157347;border-radius:6px 6px 16px 16px;overflow:hidden}
+.tanque i{position:absolute;inset:auto 0 0;background:linear-gradient(#fff,#bae6fd);border-top:3px solid #38bdf8;animation:llenar 1.2s ease}
+.empty-msg::before{content:"🥛";display:block;font-size:30px;animation:flotar 3s ease-in-out infinite}
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+@keyframes llenar{from{height:0}}
+@keyframes shim{to{background-position:-200% 0}}
+@keyframes flotar{50%{translate:0 -5px}}
+@keyframes viajar{from{left:-10%;transform:scaleX(-1)}to{left:105%;transform:scaleX(-1)}}
+@media print{#splash,.onda{display:none}}
