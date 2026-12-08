@@ -1,0 +1,47 @@
+#toasts{position:fixed;top:calc(10px + env(safe-area-inset-top));left:10px;right:10px;z-index:9999;pointer-events:none}
+.toast{background:#14352a;color:#fff;padding:12px;border-radius:10px;margin-bottom:6px;animation:drop .3s,fade .4s 4s forwards}
+#tools{position:fixed;right:8px;bottom:84px;z-index:50;display:flex;flex-direction:column;gap:6px;opacity:.85}
+#tools button{width:38px;height:38px;border-radius:50%;border:1px solid #9994;background:#fff;cursor:pointer}
+.linkbtn{background:none;border:0;color:#157347;text-decoration:underline;padding:6px 8px 6px 0;cursor:pointer}
+#bills{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#panel{margin-top:12px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:104px;text-align:center;font-size:12px}
+.bars>div{flex:1}.bars i{display:block;min-height:3px;background:#e0a800;border-radius:5px 5px 0 0;transform-origin:bottom;animation:grow .6s}
+#panel progress{width:100%;accent-color:#157347}
+#panel li span{margin-right:8px}
+.big{zoom:1.15}
+body.dark{background:#101a16;color:#e8f0ec}
+body.dark :is(.card,.modal,.cart-item,.app-header,.bottom-nav,input,select,textarea,#pos-products-grid>*,#tools button){background:#1b2a24;color:#e8f0ec;border-color:#33483f}
+body.dark :is(h1,h2,h3,strong,label,td,th){color:#e8f0ec}
+body.dark .muted{color:#a9bdb3}body.dark .linkbtn{color:#7fd6a8}
+/* Animaciones */
+.view:not(.hidden){animation:rise .25s}
+.modal:not(.hidden){animation:rise .3s cubic-bezier(.2,1.4,.4,1)}
+#modal-backdrop:not(.hidden){animation:appear .2s}
+#auth-screen>*{animation:rise .5s}
+#app-shell:not(.hidden){animation:appear .4s}
+#pos-products-grid>*{animation:pop .25s}
+#pos-products-grid>*:active,.btn:active{transform:scale(.95)}
+.btn,#pos-products-grid>*{transition:transform .15s,box-shadow .2s}
+#pos-products-grid>*:hover{box-shadow:0 5px 14px #0003}
+.cart-item{animation:slide .25s}
+#cart-total-display,#pos-change-display{display:inline-block;animation:pop .35s}
+.nav-item.active{animation:bounce .35s}
+.sync-badge.offline{animation:pulse 1.4s infinite}
+.lowalert{animation:pulse 1.4s 3;color:#c0392b;font-weight:700}
+#auth-error:not(.hidden){animation:shake .35s}
+#tools button:active{transform:rotate(25deg)}
+input,select{transition:box-shadow .2s}input:focus,select:focus{box-shadow:0 0 0 3px #15734755}
+body{transition:background .3s,color .3s}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes appear{from{opacity:0}}
+@keyframes drop{from{opacity:0;transform:translateY(-20px)}}
+@keyframes fade{to{opacity:0}}
+@keyframes pop{from{transform:scale(.9)}}
+@keyframes slide{from{opacity:0;transform:translateX(30px)}}
+@keyframes grow{from{transform:scaleY(0)}}
+@keyframes bounce{50%{transform:translateY(-5px)}}
+@keyframes pulse{50%{opacity:.45}}
+@keyframes shake{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}.toast{animation:none!important}}
+#panel ol{padding-left:22px;margin:6px 0 14px}body.dark .btn[class*="outline"],body.dark #btn-share-day-wa{color:#e8f0ec}

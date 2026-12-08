@@ -1,6 +1,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import {
   getAuth,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
@@ -39,6 +40,13 @@ const CONFIG_DEFAULTS = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getDatabase(app);
+
+// Neutraliza HTML en textos guardados (evita inyección)
+function clean(v) {
+  if (typeof v === 'string') return v.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”');
+  if (v && typeof v === 'object') Object.keys(v).forEach((k) => (v[k] = clean(v[k])));
+  return v;
+}
 
 // ==================== ESTADO GLOBAL ====================
 const state = {
@@ -143,7 +151,7 @@ function loadLocalCache() {
   try {
     const raw = localStorage.getItem(getCacheKey());
     if (!raw) return false;
-    const parsed = JSON.parse(raw);
+    const parsed = clean(JSON.parse(raw));
     state.data = {
       info: parsed.info || {},
       drivers: parsed.drivers || {},
@@ -211,11 +219,13 @@ async function commitUpdates(updatesObj) {
 
   // 3. Intentar enviar a Firebase si hay señal
   if (navigator.onLine) {
-    await flushOutbox();
+    flushOutbox(); // sin await: con mala señal no bloquea el recibo
   }
 }
 
+let flushing = false;
 async function flushOutbox() {
+  if (flushing) return;
   if (!state.companyId || !navigator.onLine) {
     updateSyncIndicator();
     return;
@@ -226,16 +236,19 @@ async function flushOutbox() {
     return;
   }
 
-  const remaining = [];
+  flushing = true;
+  const sent = new Set();
   for (const item of outbox) {
     try {
       await update(ref(db), item.updates);
+      sent.add(item.id);
     } catch (err) {
       console.warn('Pendiente por sincronizar:', err);
-      remaining.push(item);
+      break; // conserva el orden
     }
   }
-  localStorage.setItem(getOutboxKey(), JSON.stringify(remaining));
+  localStorage.setItem(getOutboxKey(), JSON.stringify(JSON.parse(localStorage.getItem(getOutboxKey()) || '[]').filter((i) => !sent.has(i.id))));
+  flushing = false;
   updateSyncIndicator();
 }
 
@@ -466,7 +479,7 @@ function subscribeCompanyData() {
   const companyRef = ref(db, `companies/${state.companyId}`);
   onValue(companyRef, (snap) => {
     if (!snap.exists()) return;
-    const val = snap.val();
+    const val = clean(snap.val());
     state.data = {
       info: val.info || {},
       drivers: val.drivers || {},
@@ -485,7 +498,12 @@ function subscribeCompanyData() {
   });
 }
 
-$('btn-logout').addEventListener('click', () => signOut(auth));
+$('btn-logout').addEventListener('click', async () => {
+  const n = JSON.parse(localStorage.getItem(getOutboxKey()) || '[]').length;
+  if (n && !confirm(`Hay ${n} cambios sin sincronizar. ¿Salir?`)) return;
+  await signOut(auth);
+  location.reload();
+});
 $('btn-sync-now').addEventListener('click', () => flushOutbox());
 
 // ==================== NAVEGACIÓN ====================
@@ -524,6 +542,7 @@ $('modal-backdrop').addEventListener('click', (e) => {
 // ==================== RENDERIZADO GENERAL ====================
 function renderAll() {
   if (!state.companyId) return;
+  queueMicrotask(() => document.dispatchEvent(new Event('rlp:render')));
   populateTownSelectors();
   renderHoyView();
   renderPosView();
@@ -1114,7 +1133,7 @@ $('btn-confirm-sale').addEventListener('click', async () => {
   }
 
   const saleId = genId('sal');
-  const consecutive = Object.keys(state.data.sales || {}).length + 1001;
+  const consecutive = Math.max(1000, ...Object.values(state.data.sales || {}).map((s) => Number(s.consecutive) || 0)) + 1;
   const saleObj = {
     id: saleId,
     consecutive,
@@ -2443,3 +2462,4 @@ if ('serviceWorker' in navigator) {
     window.location.reload();
   });
 }
+window.RLP = { state, auth, sendPasswordResetEmail, formatCOP, isOwner, todayISO };

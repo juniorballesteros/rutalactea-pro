@@ -1,9 +1,11 @@
-const CACHE_NAME = 'rutalactea-pro-v11';
+const CACHE_NAME = 'rutalactea-pro-v12';
 const APP_SHELL = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './mejoras.js',
+  './mejoras.css',
   './firebase-config.js',
   './manifest.json'
 ];
@@ -49,6 +51,6 @@ self.addEventListener('fetch', (event) => {
         }
         return networkRes;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+      .catch(() => caches.match(req).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
   );
 });
