@@ -1189,6 +1189,7 @@ $('btn-confirm-sale').addEventListener('click', async () => {
   updatePosClientBar();
 
   openSaleReceipt(saleObj, client);
+  document.dispatchEvent(new Event('rlp:sale'));
 });
 
 // ==================== 3. VISTA BODEGA ====================

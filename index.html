@@ -10,10 +10,12 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="mejoras.css">
+  <link rel="stylesheet" href="fx-ruta.css">
 </head>
 <body>
   <!-- PANTALLA DE AUTENTICACIÓN -->
   <section id="auth-screen" class="auth-screen">
+    <canvas id="auth-canvas" aria-hidden="true"></canvas>
     <div class="auth-card">
       <div class="auth-brand">
         <div class="brand-badge">🥛</div>
@@ -859,5 +861,10 @@
 
   <script type="module" src="app.js"></script>
   <script type="module" src="mejoras.js"></script>
+  <canvas id="app-canvas" aria-hidden="true"></canvas>
+  <script type="module" src="fx-login.js"></script>
+  <script type="module" src="fx-fondo.js"></script>
+  <script type="module" src="fx-visual.js"></script>
+  <script type="module" src="fx-ruta.js"></script>
 </body>
 </html>

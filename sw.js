@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rutalactea-pro-v12';
+const CACHE_NAME = 'rutalactea-pro-v13';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,6 +6,11 @@ const APP_SHELL = [
   './app.js',
   './mejoras.js',
   './mejoras.css',
+  './fx-ruta.css',
+  './fx-ruta.js',
+  './fx-login.js',
+  './fx-fondo.js',
+  './fx-visual.js',
   './firebase-config.js',
   './manifest.json'
 ];
